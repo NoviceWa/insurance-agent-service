@@ -1,13 +1,17 @@
-# Python-generated files
+# Python / Backend
 __pycache__/
 *.py[oc]
 build/
-dist/
 wheels/
-*.egg-info
-
-# Virtual environments & secrets
+*.egg-info/
 .venv/
+
+# Node / Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment & Secrets
 .env
 .env.*
 !.env.example
@@ -17,3 +21,5 @@ wheels/
 .vscode/
 .idea/
 notebook/
+.DS_Store
+Thumbs.db
