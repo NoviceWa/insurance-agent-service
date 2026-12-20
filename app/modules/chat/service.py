@@ -1,14 +1,16 @@
 from collections.abc import AsyncIterator
 
 from fastapi.sse import ServerSentEvent
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.stream import CustomTransformer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.schemas import InsuranceAgentContext
+from app.agents.schemas import AdditionalInfo, InsuranceAgentContext
 from app.modules.chat.schemas import ChatRequest
 from app.modules.chat_thread.exceptions import ChatThreadNotFoundError
 from app.modules.chat_thread.repository import ChatThreadRepository
+from langgraph.types import Command
 
 
 class ChatService:
@@ -32,7 +34,12 @@ class ChatService:
         # 2.校验通过后，调用Agent
 
         # 2.1.准备Agent输入
-        _input = {"messages": [HumanMessage(content=request.message)]}
+                # 2.1.准备Agent输入
+        if request.decision:
+            _input = Command(resume=request.decision)
+        else:
+            _input = {"messages": [HumanMessage(content=request.message)]}
+
         config = {"configurable": {"thread_id": str(request.thread_id)}}
         context = InsuranceAgentContext(user_id=user_id)
 
@@ -42,11 +49,46 @@ class ChatService:
             config,
             context=context,
             version="v3",
+            transformers=[CustomTransformer],
         )
 
+        # 2.2.1.记录AIMessage的ID和引用信息
+        final_message_id: str | None = None
+        additional_info: AdditionalInfo = {}
+
         # 2.3.只读取消息中的文本增量
-        async for message in stream.messages:
-            async for text in message.text:
-                yield ServerSentEvent( data=text, event="message")
+        async for event in stream:
+            method = event['method']
+            # 判断事件类型，可以是messages、interrupts等等
+            if method == 'messages':
+                data = event['params']['data'][0]
+                if isinstance(data, AIMessage):
+                    if data.id:
+                        final_message_id = data.id
+                    if data.text:
+                        yield ServerSentEvent(data=data.text, event="message")
+                elif isinstance(data, dict):
+                    if data.get('delta') and data['delta'].get('text'):
+                        yield ServerSentEvent(data=data['delta'].get('text'), event="message")
+                    elif data.get('event') == 'message-start' and data.get('id'):
+                        # 第一个消息片段会传递Message的id
+                        final_message_id = data.get('id')
+    
+            if method == 'custom':
+                data = event["params"]["data"]
+                if isinstance(data, dict) and data.get("type") == "additional_info":
+                    additional_info = data.get("data", {})
+                    yield ServerSentEvent(data=additional_info, event="additional_info")
+                    
+        interrupts = await stream.interrupts()
+        for item in interrupts:
+            yield ServerSentEvent(data=item.value, event="interrupt")
+
+        if final_message_id and additional_info:
+            # 将additional_info更新到state中
+            await self.agent.aupdate_state(
+                config,
+                {"additional_info": {final_message_id: additional_info}}
+            )
         # 2.4.返回结束标识
         yield ServerSentEvent(data="[DONE]", event="done")

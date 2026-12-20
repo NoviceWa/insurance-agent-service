@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import Base, CreateAtMixin, UpdateAtMixin
+from app.modules.product.models import Product  # noqa: F401 (确保 products 表已注册到 Base.metadata)
 
 
 class InsurancePlan(Base, CreateAtMixin, UpdateAtMixin):
@@ -19,10 +20,7 @@ class InsurancePlan(Base, CreateAtMixin, UpdateAtMixin):
         primary_key=True,
         default=uuid4,
     )
-    user_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("users.id"),
-    )
+    user_id: Mapped[int] = mapped_column(BigInteger)
     plan_name: Mapped[str] = mapped_column(String(120))
     summary: Mapped[str | None] = mapped_column(Text)
     insured_profile: Mapped[dict[str, Any]] = mapped_column(

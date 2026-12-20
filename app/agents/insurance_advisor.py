@@ -26,7 +26,7 @@ SYSTEM_PROMPT = """
 """
 
 
-def init_insurance_agent(checkpointer: AsyncPostgresSaver):
+def init_insurance_agent():
     """初始化保险顾问Agent"""
     # 1.初始化模型
     model = init_chat_model(
@@ -45,7 +45,7 @@ def init_insurance_agent(checkpointer: AsyncPostgresSaver):
             save_insurance_plan,
         ],
         system_prompt=SYSTEM_PROMPT,
-        checkpointer=checkpointer,
+        checkpointer=True,
         context_schema=InsuranceAgentContext,
     )
     logger.info("保险顾问Agent初始化成功~✅️")

@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agents.orchestrator import init_insurance_orchestrator
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
 import uvicorn
@@ -29,7 +30,8 @@ async def lifespan(app: FastAPI):
     try:
         await check_database()
         checkpointer = await init_checkpointer()
-        app.state.agent = init_insurance_agent(checkpointer)
+        # app.state.agent = init_insurance_agent(checkpointer)
+        app.state.agent = init_insurance_orchestrator(checkpointer)
         yield
     finally:
         logger.info("应用关闭中... ")
