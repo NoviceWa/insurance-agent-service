@@ -67,3 +67,12 @@ class ProductRepository:
             .order_by(Product.category.asc(), Product.id.asc())
         )
         return list(result.all())
+
+    async def find_by_id(self, product_id: int) -> Product | None:
+        """按产品 ID 查询单个在售产品"""
+        return await self.session.scalar(
+            select(Product).where(
+                Product.id == product_id,
+                Product.status == "active",
+            )
+        )

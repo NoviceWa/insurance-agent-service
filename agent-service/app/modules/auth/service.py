@@ -13,7 +13,6 @@ from app.modules.auth.exceptions import (
     InactiveUserError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
-    InvalidRegisterRequestError,
     UserExistsError,
     UserNotFoundError,
 )

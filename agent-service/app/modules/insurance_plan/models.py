@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.common.models import Base, CreateAtMixin, UpdateAtMixin
 from app.modules.product.models import Product  # noqa: F401 (确保 products 表已注册到 Base.metadata)
 
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 class InsurancePlan(Base, CreateAtMixin, UpdateAtMixin):
     """用户保险方案"""
@@ -35,6 +36,13 @@ class InsurancePlan(Base, CreateAtMixin, UpdateAtMixin):
         String(30),
         default="uninsured",
         server_default="uninsured",
+    )
+
+    items: Mapped[list["InsurancePlanItem"]] = relationship(
+        "InsurancePlanItem",
+        back_populates="plan",
+        order_by="InsurancePlanItem.priority.asc()",
+        cascade="all, delete-orphan",
     )
 
 
@@ -70,3 +78,14 @@ class InsurancePlanItem(Base, CreateAtMixin, UpdateAtMixin):
         default="uninsured",
         server_default="uninsured",
     )
+
+    plan: Mapped["InsurancePlan"] = relationship(
+        "InsurancePlan",
+        back_populates="items",
+    )
+    product: Mapped[Product] = relationship("Product")
+
+    @property
+    def category(self) -> str:
+        """从关联产品取出险种分类，供响应 Schema 直接序列化"""
+        return self.product.category if self.product else ""

@@ -65,6 +65,37 @@ async def save_insurance_plan(
             user_id=runtime.context.user_id,
             data=plan,
         )
+        saved_plan = await service.get_plan(
+            user_id=runtime.context.user_id,
+            plan_id=plan_id,
+        )
+
+    # 通过 LangGraph custom stream 把方案项推送给前端渲染「推荐方案产品」卡片和「去投保」按钮
+    plan_items_payload = [
+        {
+            "id": str(item.id),
+            "plan_id": str(saved_plan.id),
+            "product_id": item.product_id,
+            "name": item.product.name if item.product else "",
+            "category": item.category,
+            "image_url": item.product.image_url if item.product else None,
+            "description": item.product.description if item.product else None,
+            "annual_premium_budget": (
+                str(item.annual_premium_budget)
+                if item.annual_premium_budget is not None
+                else None
+            ),
+            "recommendation_reason": item.recommendation_reason,
+            "status": item.status,
+        }
+        for item in saved_plan.items
+    ]
+    runtime.stream_writer(
+        {
+            "type": "additional_info",
+            "data": {"plan_items": plan_items_payload},
+        }
+    )
 
     return {
         "plan_id": str(plan_id),

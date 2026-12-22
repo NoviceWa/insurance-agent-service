@@ -55,12 +55,14 @@ app.add_middleware(
 
 from app.modules.auth.router import router as auth_router
 from app.modules.product.router import router as product_router
+from app.modules.insurance_plan.router import router as insurance_plan_router
 from app.modules.chat_thread.router import router as chat_thread_router
 from app.modules.chat.router import router as chat_router
 
 # 创建 app 后注册路由
 app.include_router(auth_router)
 app.include_router(product_router)
+app.include_router(insurance_plan_router)
 app.include_router(chat_thread_router)
 app.include_router(chat_router)
 

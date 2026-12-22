@@ -1,17 +1,46 @@
 from decimal import Decimal
+from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.modules.insurance_plan.models import (
     InsurancePlan,
     InsurancePlanItem,
 )
-from app.modules.insurance_plan.schemas import InsurancePlanCreate
+from app.modules.insurance_plan.schemas import (
+    InsurancePlanCreate,
+    InsurancePlanItemCreate,
+    InsurancePlanItemUpsert,
+    InsurancePlanUpsert,
+)
+from app.modules.policy.models import Policy
 
 
 class InsurancePlanRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
+
+    @staticmethod
+    def _plan_load_options():
+        """统一预加载方案项及其关联产品，避免异步懒加载报错与 N+1 查询"""
+        return (
+            selectinload(InsurancePlan.items).selectinload(
+                InsurancePlanItem.product
+            ),
+        )
+
+    @staticmethod
+    def _calc_annual_budget(
+        items: list[InsurancePlanItemCreate] | list[InsurancePlanItemUpsert],
+    ) -> Decimal | None:
+        item_budgets = [
+            item.annual_premium_budget
+            for item in items
+            if item.annual_premium_budget is not None
+        ]
+        return sum(item_budgets, Decimal("0")) if item_budgets else None
 
     async def create(
         self,
@@ -19,16 +48,7 @@ class InsurancePlanRepository:
         data: InsurancePlanCreate,
     ) -> InsurancePlan:
         # 1.计算方案年缴总预算
-        item_budgets = [
-            item.annual_premium_budget
-            for item in data.items
-            if item.annual_premium_budget is not None
-        ]
-        annual_premium_budget = (
-            sum(item_budgets, Decimal("0"))
-            if item_budgets
-            else None
-        )
+        annual_premium_budget = self._calc_annual_budget(data.items)
 
         # 2.保存保险方案
         plan = InsurancePlan(
@@ -54,3 +74,88 @@ class InsurancePlanRepository:
         ]
         self.session.add_all(plan_items)
         return plan
+
+    async def list_by_user(self, user_id: int) -> list[InsurancePlan]:
+        """8.1 查询当前用户的全部保险方案（按更新时间倒序）"""
+        result = await self.session.scalars(
+            select(InsurancePlan)
+            .where(InsurancePlan.user_id == user_id)
+            .options(*self._plan_load_options())
+            .order_by(InsurancePlan.updated_at.desc())
+        )
+        return list(result.all())
+
+    async def find_current_by_user(self, user_id: int) -> InsurancePlan | None:
+        """8.2 查询当前用户最近使用且尚未全部投保的方案"""
+        return await self.session.scalar(
+            select(InsurancePlan)
+            .where(
+                InsurancePlan.user_id == user_id,
+                InsurancePlan.status != "insured",
+            )
+            .options(*self._plan_load_options())
+            .order_by(InsurancePlan.updated_at.desc())
+            .limit(1)
+        )
+
+    async def find_owned(
+        self,
+        plan_id: UUID,
+        user_id: int,
+    ) -> InsurancePlan | None:
+        """8.4 / 8.5 按方案 ID 与归属用户查询方案详情"""
+        return await self.session.scalar(
+            select(InsurancePlan)
+            .where(
+                InsurancePlan.id == plan_id,
+                InsurancePlan.user_id == user_id,
+            )
+            .options(*self._plan_load_options())
+        )
+
+    async def upsert_current(
+        self,
+        user_id: int,
+        data: InsurancePlanUpsert,
+    ) -> InsurancePlan:
+        """8.3 创建或更新当前用户的保险方案及方案项"""
+        annual_premium_budget = self._calc_annual_budget(data.items)
+        plan = await self.find_current_by_user(user_id)
+
+        new_items = [
+            InsurancePlanItem(
+                product_id=item.product_id,
+                priority=item.priority,
+                recommendation_reason=item.recommendation_reason,
+                annual_premium_budget=item.annual_premium_budget,
+            )
+            for item in data.items
+        ]
+
+        if plan is None:
+            plan = InsurancePlan(
+                user_id=user_id,
+                plan_name=data.plan_name,
+                summary=data.summary,
+                insured_profile=data.insured_profile,
+                annual_premium_budget=annual_premium_budget,
+                items=new_items,
+            )
+            self.session.add(plan)
+        else:
+            plan.plan_name = data.plan_name
+            plan.summary = data.summary
+            plan.insured_profile = data.insured_profile
+            plan.annual_premium_budget = annual_premium_budget
+            plan.status = "uninsured"
+            # 触发 models.py 中的 cascade="all, delete-orphan"，自动删旧插新
+            plan.items = new_items
+
+        await self.session.flush()
+        return plan
+
+    async def add_policy(self, policy: Policy) -> Policy:
+        """8.5 同步写入教学保单"""
+        self.session.add(policy)
+        await self.session.flush()
+        return policy

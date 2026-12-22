@@ -9,9 +9,6 @@ from app.infra.database import get_session
 from .schemas import ChatHistoryResponse, ChatThreadCreate, ChatThreadResponse
 from .service import ChatThreadService
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from app.core.security import get_current_user_id
-
 router = APIRouter(prefix = "/api/v1/chat-threads", tags=["会话管理的接口"])
 
 async def get_service(
@@ -80,3 +77,4 @@ async def get_chat_history(
     """查询指定会话的历史消息"""
 
     return await service.get_history(thread_id, user_id)
+

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.product.models import Product
 from app.modules.product.repository import ProductRepository
-from app.modules.product.schemas import ProductResponse
+from app.modules.product.exceptions import ProductNotFoundError
 
 
 class ProductService:
@@ -33,6 +33,12 @@ class ProductService:
             limit_per_category=limit_per_category,
         )
 
+    async def get_product(self, product_id: int) -> Product:
+        """按 ID 查询产品详情，不存在时抛出 404"""
+        product = await self.repository.find_by_id(product_id)
+        if product is None:
+            raise ProductNotFoundError
+        return product
 
     
     

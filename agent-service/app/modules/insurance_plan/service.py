@@ -1,9 +1,21 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import secrets
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.insurance_plan.exceptions import (
+    InsurancePlanNotFoundError,
+    PlanItemNotFoundError,
+)
+from app.modules.insurance_plan.models import InsurancePlan, InsurancePlanItem
 from app.modules.insurance_plan.repository import InsurancePlanRepository
-from app.modules.insurance_plan.schemas import InsurancePlanCreate
+from app.modules.insurance_plan.schemas import (
+    InsurancePlanCreate,
+    InsurancePlanUpsert,
+)
+from app.modules.policy.models import Policy
 
 
 class InsurancePlanService:
@@ -26,3 +38,123 @@ class InsurancePlanService:
         except Exception:
             await self.session.rollback()
             raise
+
+    async def list_plans(self, user_id: int) -> list[InsurancePlan]:
+        """8.1 查询当前用户的全部保险方案"""
+        return await self.repository.list_by_user(user_id)
+
+    async def get_current_plan(self, user_id: int) -> InsurancePlan:
+        """8.2 查询当前未全部投保的保险方案"""
+        plan = await self.repository.find_current_by_user(user_id)
+        if plan is None:
+            raise InsurancePlanNotFoundError
+        return plan
+
+    async def save_current_plan(
+        self,
+        user_id: int,
+        data: InsurancePlanUpsert,
+    ) -> InsurancePlan:
+        """8.3 创建或更新当前用户的保险方案"""
+        async with self.session.begin():
+            plan = await self.repository.upsert_current(user_id, data)
+            plan_id = plan.id
+
+        # 事务提交后重新预加载一次，确保 items、product 和时间戳完整可读
+        refreshed = await self.repository.find_owned(plan_id, user_id)
+        if refreshed is None:
+            raise InsurancePlanNotFoundError
+        return refreshed
+
+    async def get_plan(self, user_id: int, plan_id: UUID) -> InsurancePlan:
+        """8.4 按 ID 查询保险方案详情"""
+        plan = await self.repository.find_owned(plan_id, user_id)
+        if plan is None:
+            raise InsurancePlanNotFoundError
+        return plan
+
+    async def mark_item_insured(
+        self,
+        user_id: int,
+        plan_id: UUID,
+        item_id: UUID,
+    ) -> InsurancePlan:
+        """8.5 标记方案项已投保、重算方案状态并同步生成教学保单"""
+        async with self.session.begin():
+            plan = await self.repository.find_owned(plan_id, user_id)
+            if plan is None:
+                raise PlanItemNotFoundError
+
+            target_item = next(
+                (item for item in plan.items if item.id == item_id),
+                None,
+            )
+            if target_item is None:
+                raise PlanItemNotFoundError
+
+            # 幂等保护：如果该方案项已投保，不再重复生成保单
+            if target_item.status != "insured":
+                target_item.status = "insured"
+                plan.status = (
+                    "insured"
+                    if all(item.status == "insured" for item in plan.items)
+                    else "applying"
+                )
+                policy = self._build_demo_policy(user_id, plan, target_item)
+                await self.repository.add_policy(policy)
+
+        refreshed = await self.repository.find_owned(plan_id, user_id)
+        if refreshed is None:
+            raise InsurancePlanNotFoundError
+        return refreshed
+
+    @staticmethod
+    def _build_demo_policy(
+        user_id: int,
+        plan: InsurancePlan,
+        item: InsurancePlanItem,
+    ) -> Policy:
+        """根据已投保的方案项构造教学演示保单"""
+        now = datetime.now(timezone.utc)
+        suffix = secrets.token_hex(4).upper()
+        date_str = now.strftime("%Y%m%d")
+
+        profile = plan.insured_profile or {}
+        insured_name = str(profile.get("name") or profile.get("insured_name") or "投保演示用户")
+        product = item.product
+        premium = item.annual_premium_budget or (
+            product.min_premium if product and product.min_premium is not None else Decimal("1000.00")
+        )
+        coverage = Decimal("500000.00")
+
+        return Policy(
+            user_id=user_id,
+            product_id=item.product_id,
+            policy_number=f"POL-{date_str}-{suffix}",
+            application_no=f"APP-{date_str}-{suffix}",
+            status="active",
+            effective_at=now,
+            expires_at=now + timedelta(days=365),
+            holder_name=insured_name,
+            insured_name=insured_name,
+            insured_id_no_masked="110101********1234",
+            insured_phone="138****8000",
+            coverage_amount=coverage,
+            premium_amount=premium,
+            payment_frequency="annual",
+            beneficiary={"type": "statutory", "name": "法定受益人"},
+            policy_snapshot={
+                "plan_id": str(plan.id),
+                "plan_item_id": str(item.id),
+                "product_name": product.name if product else "",
+                "category": product.category if product else "",
+                "clause_name": product.clause_name if product else "",
+                "insurer": product.insurer if product else "",
+            },
+            coverage_snapshot={
+                "coverage_amount": str(coverage),
+                "annual_premium": str(premium),
+            },
+            paid_at=now,
+            issued_at=now,
+        )
