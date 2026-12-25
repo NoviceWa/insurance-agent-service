@@ -131,3 +131,21 @@ async def query_product_clause(
         f"内容：{chunk.content}"
         for chunk in chunks
     )
+
+@tool
+async def search_products(
+    keyword: str | None = None,
+) -> list[dict]:
+    """按产品名称、条款名或承保公司关键词查询在售保险产品的基本信息和 product_id。
+
+    当用户直接询问某款具体保险产品的信息或条款、但你尚未知道该产品的 product_id 时，
+    必须先调用此工具获取产品详情及 product_id，再按需调用 query_product_clause 查询条款。
+
+    Args:
+        keyword: 产品名称、简称或保险公司关键词（例如“尊享e生”、“达尔文12号”、“众安”）；
+            不传则返回全部在售产品列表。
+    """
+    async with AsyncSessionFactory() as session:
+        service = ProductService(session)
+        products = await service.search_products(keyword=keyword)
+    return jsonable_encoder(products)

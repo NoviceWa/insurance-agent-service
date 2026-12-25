@@ -40,5 +40,15 @@ class ProductService:
             raise ProductNotFoundError
         return product
 
-    
+    async def search_products(
+        self,
+        keyword: str | None = None,
+    ) -> list[Product]:
+        """按关键词搜索在售产品；未传关键词或模糊未命中时，兜底返回全部在售产品"""
+        cleaned = (keyword or "").strip()
+        if cleaned:
+            matched = await self.repository.search_by_keyword(cleaned)
+            if matched:
+                return matched
+        return await self.repository.find_by_category(None)
     

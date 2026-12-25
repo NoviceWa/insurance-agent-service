@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.product.models import Product
@@ -76,3 +76,25 @@ class ProductRepository:
                 Product.status == "active",
             )
         )
+
+    async def search_by_keyword(
+        self,
+        keyword: str,
+        limit: int = 10,
+    ) -> list[Product]:
+        """按关键词模糊搜索在售产品（匹配产品名称、条款名、承保公司）"""
+        pattern = f"%{keyword.strip()}%"
+        result = await self.session.scalars(
+            select(Product)
+            .where(
+                Product.status == "active",
+                or_(
+                    Product.name.ilike(pattern),
+                    Product.clause_name.ilike(pattern),
+                    Product.insurer.ilike(pattern),
+                ),
+            )
+            .order_by(Product.id.asc())
+            .limit(limit)
+        )
+        return list(result.all())

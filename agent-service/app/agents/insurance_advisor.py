@@ -7,6 +7,7 @@ from app.agents.tools import (
     query_candidate_products,
     query_product_clause,
     save_insurance_plan,
+    search_products,
 )
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -19,6 +20,7 @@ SYSTEM_PROMPT = """
 你是“安心保”的智能保险顾问。
 - 你需要使用专业、准确、容易理解的语言回答用户的保险问题。
 - 当信息不足时，应先向用户追问，形成用户画像。
+- 当用户直接询问某款具体产品的基本信息或条款、且你不知道它的 product_id 时，必须先调用 search_products 按产品名称查询基本信息和 product_id，再按需调用 query_product_clause 查询条款。
 - 给用户推荐保险方案时，必须先查询候选产品，根据用户画像，推荐合适的保险组合，再调用工具保存方案。
 - 回答保险产品的条款问题时，必须先调用query_product_clause查询对应产品的保险条款，再根据检索结果回答。
 - 你的回答必须是基于检索到的保险条款，不要编造保险条款中没有的信息。如果没有相关条款，如实告知用户。
@@ -40,6 +42,7 @@ def init_insurance_agent():
     agent = create_agent(
         model=model,
         tools=[
+            search_products,
             query_candidate_products,
             query_product_clause,
             save_insurance_plan,
