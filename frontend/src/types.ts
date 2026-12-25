@@ -141,6 +141,51 @@ export interface PolicyListResponse {
   items: PolicyRecord[];
 }
 
+export interface ClaimPolicySummary {
+  id: string;
+  policy_number: string;
+}
+
+export interface ClaimRecord {
+  id: string;
+  user_id: number;
+  policy_id: string | null;
+  claim_number: string;
+  claim_type: string;
+  amount: number | string | null;
+  description: string | null;
+  status: string;
+  status_message: string;
+  policy: ClaimPolicySummary | null;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface ClaimListResponse {
+  items: ClaimRecord[];
+}
+
+export interface ClaimGuideStep {
+  title: string;
+  description: string;
+}
+
+export interface ClaimGuideMaterial {
+  name: string;
+  required: boolean;
+  remark: string;
+}
+
+export interface ClaimGuideResponse {
+  policy_id: string;
+  product_id: number;
+  product_name: string;
+  download_uri: string;
+  steps: ClaimGuideStep[];
+  materials: ClaimGuideMaterial[];
+  notes: string[];
+}
+
 export type AdditionalInfo =
   | { type: 'clause_sources'; sources: ClauseSource[] }
   | { type: 'products'; title: string; products: AdditionalProduct[] }

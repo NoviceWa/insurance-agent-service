@@ -9,6 +9,12 @@ from app.modules.insurance_plan.schemas import InsurancePlanCreate
 from app.modules.insurance_plan.service import InsurancePlanService
 from app.modules.product.service import ProductService
 from langgraph.types import interrupt
+from uuid import UUID
+
+from app.modules.claim.schemas import ClaimResponse
+from app.modules.claim.service import ClaimService
+from app.modules.policy.schemas import PolicyResponse
+from app.modules.policy.service import PolicyService
 
 
 @tool
@@ -149,3 +155,81 @@ async def search_products(
         service = ProductService(session)
         products = await service.search_products(keyword=keyword)
     return jsonable_encoder(products)
+
+@tool
+async def query_user_policies(
+    runtime: ToolRuntime[InsuranceAgentContext],
+    status: str = "active",
+) -> list[dict]:
+    """查询当前登录用户的保单列表，并将保单卡片推送到前端展示。
+
+    当用户咨询理赔、查询自己已购保单、或需要获取 policy_id / product_id 时，
+    必须先调用此工具。
+
+    Args:
+        status: 保单状态，默认 "active"（生效中）；传 "all" 可查询全部保单。
+    """
+    async with AsyncSessionFactory() as session:
+        service = PolicyService(session)
+        policies = await service.list_policies(
+            user_id=runtime.context.user_id,
+            status=status,
+        )
+
+    payload = [
+        PolicyResponse.model_validate(policy).model_dump(mode="json")
+        for policy in policies
+    ]
+    if payload:
+        runtime.stream_writer(
+            {
+                "type": "additional_info",
+                "data": {"policies": payload},
+            }
+        )
+    return payload
+
+
+@tool
+async def query_user_claims(
+    runtime: ToolRuntime[InsuranceAgentContext],
+    policy_id: str | None = None,
+    status: str | None = None,
+) -> list[dict]:
+    """查询当前用户的理赔记录与理赔进度。
+
+    Args:
+        policy_id: 可选，按保单 UUID 过滤。
+        status: 可选，按理赔状态过滤（submitted/reviewing/approved/rejected/paid）。
+    """
+    parsed_policy_id = UUID(policy_id) if policy_id else None
+    async with AsyncSessionFactory() as session:
+        service = ClaimService(session)
+        claims = await service.list_claims(
+            user_id=runtime.context.user_id,
+            policy_id=parsed_policy_id,
+            status=status,
+        )
+    return [
+        ClaimResponse.model_validate(claim).model_dump(mode="json")
+        for claim in claims
+    ]
+
+
+@tool
+async def get_policy_claim_guide(
+    policy_id: str,
+    runtime: ToolRuntime[InsuranceAgentContext],
+) -> dict:
+    """根据保单 ID 获取该保单对应的理赔步骤、材料清单、注意事项及理赔申请表下载地址。
+
+    Args:
+        policy_id: 保单的 UUID（可通过 query_user_policies 获取）。
+    """
+    async with AsyncSessionFactory() as session:
+        service = ClaimService(session)
+        guide = await service.get_claim_guide(
+            user_id=runtime.context.user_id,
+            policy_id=UUID(policy_id),
+        )
+    return guide.model_dump(mode="json")

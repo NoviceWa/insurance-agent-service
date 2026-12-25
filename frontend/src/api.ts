@@ -3,6 +3,9 @@ import type {
   AuthSession,
   ChatHistory,
   ChatThread,
+  ClaimGuideResponse,
+  ClaimListResponse,
+  ClaimRecord,
   InsuranceCategory,
   PlanInterrupt,
   PolicyListResponse,
@@ -238,6 +241,34 @@ export function listPolicies(status = 'active'): Promise<PolicyListResponse> {
 export function getPolicy(policyId: string): Promise<PolicyRecord> {
   return authorizedBusinessRequest<PolicyRecord>(
     `/policies/${encodeURIComponent(policyId)}`,
+    0,
+  );
+}
+
+export function listClaims(options?: {
+  policyId?: string;
+  status?: string;
+}): Promise<ClaimListResponse> {
+  const params = new URLSearchParams();
+  if (options?.policyId) params.set('policy_id', options.policyId);
+  if (options?.status && options.status !== 'all') params.set('status', options.status);
+  const query = params.toString();
+  return authorizedBusinessRequest<ClaimListResponse>(
+    `/claims${query ? `?${query}` : ''}`,
+    0,
+  );
+}
+
+export function getClaim(claimId: string): Promise<ClaimRecord> {
+  return authorizedBusinessRequest<ClaimRecord>(
+    `/claims/${encodeURIComponent(claimId)}`,
+    0,
+  );
+}
+
+export function getClaimGuide(policyId: string): Promise<ClaimGuideResponse> {
+  return authorizedBusinessRequest<ClaimGuideResponse>(
+    `/claim-guides/${encodeURIComponent(policyId)}`,
     0,
   );
 }

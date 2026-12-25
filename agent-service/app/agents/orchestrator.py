@@ -7,6 +7,7 @@ from app.agents.schemas import InsuranceAgentContext, InsuranceAgentState, Inten
 from .intent_router import intent_router
 from app.agents.chitchat import init_chitchat_agent
 from app.agents.insurance_advisor import init_insurance_agent
+from app.agents.claim_assistant import init_claim_agent
 # 一、定义节点
 
 # 1.路由节点
@@ -69,9 +70,9 @@ def find_previous_ai_message(messages: list[BaseMessage]) -> str:
 #     return {"messages": [AIMessage("保险推荐工作流暂未接入。")]}
 
 
-# 4.理赔节点
-async def claim_node(state: InsuranceAgentState) -> dict:
-    return {"messages": [AIMessage("理赔工作流暂未接入。")]}
+# # 4.理赔节点
+# async def claim_node(state: InsuranceAgentState) -> dict:
+#     return {"messages": [AIMessage("理赔工作流暂未接入。")]}
 
 
 # 5.人工节点
@@ -93,7 +94,7 @@ def init_insurance_orchestrator(
     builder.add_node("route", route_node)
     builder.add_node("chitchat", init_chitchat_agent())
     builder.add_node("recommendation_plan", init_insurance_agent())
-    builder.add_node("claim", claim_node)
+    builder.add_node("claim", init_claim_agent())
     builder.add_node("human_handoff", human_handoff_node)
     builder.add_node("fallback", fallback_node)
 
