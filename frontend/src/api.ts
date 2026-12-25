@@ -5,6 +5,8 @@ import type {
   ChatThread,
   InsuranceCategory,
   PlanInterrupt,
+  PolicyListResponse,
+  PolicyRecord,
   Product,
 } from './types';
 
@@ -225,6 +227,18 @@ export function getInsurancePlan(userId: number, planId: string): Promise<unknow
   return authorizedBusinessRequest<unknown>(
     `/insurance-plans/${encodeURIComponent(planId)}`,
     userId,
+  );
+}
+
+export function listPolicies(status = 'active'): Promise<PolicyListResponse> {
+  const params = new URLSearchParams({ status });
+  return authorizedBusinessRequest<PolicyListResponse>(`/policies?${params.toString()}`, 0);
+}
+
+export function getPolicy(policyId: string): Promise<PolicyRecord> {
+  return authorizedBusinessRequest<PolicyRecord>(
+    `/policies/${encodeURIComponent(policyId)}`,
+    0,
   );
 }
 

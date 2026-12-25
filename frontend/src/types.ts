@@ -105,6 +105,42 @@ export interface AdditionalPolicy {
   [key: string]: unknown;
 }
 
+export interface PolicyProductSummary {
+  id: number;
+  name: string;
+  category: string;
+}
+
+export interface PolicyRecord {
+  id: string;
+  user_id: number;
+  product_id: number;
+  policy_number: string;
+  application_no: string | null;
+  status: string;
+  effective_at: string | null;
+  expires_at: string | null;
+  holder_name: string | null;
+  insured_name: string | null;
+  insured_id_no_masked: string | null;
+  insured_phone: string | null;
+  coverage_amount: number | string | null;
+  premium_amount: number | string | null;
+  payment_frequency: string | null;
+  beneficiary: Record<string, unknown> | unknown[] | null;
+  policy_snapshot: Record<string, unknown>;
+  coverage_snapshot: Record<string, unknown>;
+  paid_at: string | null;
+  issued_at: string | null;
+  created_at: string;
+  updated_at: string;
+  product: PolicyProductSummary | null;
+}
+
+export interface PolicyListResponse {
+  items: PolicyRecord[];
+}
+
 export type AdditionalInfo =
   | { type: 'clause_sources'; sources: ClauseSource[] }
   | { type: 'products'; title: string; products: AdditionalProduct[] }

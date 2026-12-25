@@ -75,6 +75,7 @@ export default function App() {
       initialAuthOpen={path === '/advisor' || path === '/apply'}
       onAuthenticated={authenticated}
       onLogout={logout}
+      onSessionExpired={sessionExpired}
       onConsult={() => navigate('/advisor')}
     />
   );

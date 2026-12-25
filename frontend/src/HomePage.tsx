@@ -1,5 +1,6 @@
 import {
   CustomerServiceOutlined,
+  FileProtectOutlined,
   LoginOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
@@ -9,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { listProducts } from './api';
 import { AuthModal } from './AuthModal';
 import { CATEGORY_LABELS } from './categoryLabels';
+import { PoliciesDrawer } from './PoliciesDrawer';
 import { ProductCard } from './ProductCard';
 import type { AuthSession, InsuranceCategory, Product } from './types';
 
@@ -27,6 +29,7 @@ interface HomePageProps {
   initialAuthOpen?: boolean;
   onAuthenticated: (session: AuthSession) => void;
   onLogout: () => void;
+  onSessionExpired: () => void;
   onConsult: () => void;
 }
 
@@ -35,6 +38,7 @@ export function HomePage({
   initialAuthOpen = false,
   onAuthenticated,
   onLogout,
+  onSessionExpired,
   onConsult,
 }: HomePageProps) {
   const [category, setCategory] = useState<CategoryFilter>('all');
@@ -42,7 +46,10 @@ export function HomePage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(initialAuthOpen);
-  const [consultAfterLogin, setConsultAfterLogin] = useState(initialAuthOpen);
+  const [afterLoginAction, setAfterLoginAction] = useState<'advisor' | 'policies' | null>(
+    initialAuthOpen ? 'advisor' : null,
+  );
+  const [policiesOpen, setPoliciesOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -62,8 +69,8 @@ export function HomePage({
     return () => controller.abort();
   }, [category, reloadKey]);
 
-  function openAuth(continueToAdvisor = false) {
-    setConsultAfterLogin(continueToAdvisor);
+  function openAuth(nextAction: 'advisor' | 'policies' | null = null) {
+    setAfterLoginAction(nextAction);
     setAuthOpen(true);
   }
 
@@ -72,14 +79,26 @@ export function HomePage({
       onConsult();
       return;
     }
-    openAuth(true);
+    openAuth('advisor');
+  }
+
+  function openPolicies() {
+    if (session) {
+      setPoliciesOpen(true);
+      return;
+    }
+    openAuth('policies');
   }
 
   function authenticated(nextSession: AuthSession) {
     onAuthenticated(nextSession);
     setAuthOpen(false);
-    if (consultAfterLogin) onConsult();
-    setConsultAfterLogin(false);
+    if (afterLoginAction === 'advisor') {
+      onConsult();
+    } else if (afterLoginAction === 'policies') {
+      setPoliciesOpen(true);
+    }
+    setAfterLoginAction(null);
   }
 
   return (
@@ -97,11 +116,17 @@ export function HomePage({
           <div className="site-actions">
             {session ? (
               <>
+                <Button type="text" icon={<FileProtectOutlined />} onClick={openPolicies}>
+                  我的保单
+                </Button>
                 <span className="user-name">{session.user.displayName || session.user.username}</span>
                 <Button type="text" onClick={onLogout}>退出</Button>
               </>
             ) : (
               <>
+                <Button type="text" icon={<FileProtectOutlined />} onClick={openPolicies}>
+                  我的保单
+                </Button>
                 <Button type="text" icon={<LoginOutlined />} onClick={() => openAuth()}>
                   登录
                 </Button>
@@ -179,9 +204,15 @@ export function HomePage({
         open={authOpen}
         onCancel={() => {
           setAuthOpen(false);
-          setConsultAfterLogin(false);
+          setAfterLoginAction(null);
         }}
         onSuccess={authenticated}
+      />
+
+      <PoliciesDrawer
+        open={policiesOpen}
+        onClose={() => setPoliciesOpen(false)}
+        onSessionExpired={onSessionExpired}
       />
 
       <Modal
