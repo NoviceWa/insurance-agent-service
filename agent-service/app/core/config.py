@@ -74,6 +74,7 @@ class DatabaseSettings(EnvSettings):
             port=self.port,
             username=self.user,
             password=self.password,
+            path=self.name,
         ).encoded_string()
     
     @computed_field

@@ -74,7 +74,7 @@ flowchart TB
 | 层级 | 技术选型 |
 | :--- | :--- |
 | **前端** | React 18、TypeScript 5、Vite 6、Ant Design 5 |
-| **后端框架** | Python 3.12+、FastAPI、Uvicorn、Pydantic v2、pydantic-settings、structlog |
+| **后端框架** | Python 3.14、FastAPI、Uvicorn、Pydantic v2、pydantic-settings、structlog |
 | **AI / RAG** | LangChain、LangGraph、langgraph-checkpoint-postgres、DeepSeek、DashScope、PyMilvus、MinerU |
 | **数据与中间件** | PostgreSQL 16（asyncpg + SQLAlchemy 2.0 异步 ORM）、Redis 7（redis.asyncio）、Milvus |
 | **安全认证** | PyJWT（HS256）、pwdlib（Argon2id） |
@@ -138,6 +138,30 @@ insurance/
 
 ## 快速启动
 
+### 环境要求
+- **Docker & Docker Compose**（用于一键启动 PostgreSQL 16、Redis 7、Milvus 等中间件）
+- **uv**（Python 包管理器，执行 `uv sync` 时会自动安装项目所需的 **Python 3.14**）
+- **Node.js 18+ & npm**（用于运行 React + Vite 前端）
+- **外部模型与解析密钥**：
+  - `DEEPSEEK_API_KEY`（对话与意图路由 LLM）
+  - `DASHSCOPE_API_KEY`（条款向量化 Embedding）
+  - `MINERU_TOKEN`（首次执行 `scripts/ingest_rag.py` 解析条款 PDF）
+
+### 核心环境变量说明（`agent-service/.env`）
+
+| 变量名 | 是否必填 | 说明 |
+| :--- | :---: | :--- |
+| `APP_NAME` | 是 | 应用名称（如 `insurance-agent-service`） |
+| `APP_HOST` / `APP_PORT` / `APP_DEBUG` | 否 | 监听地址、端口（默认 `8001`）与调试开关（线上建议 `false`，自动关闭 `/docs`） |
+| `CORS_ORIGINS` | 否 | 允许跨域的前端域名，多个用英文逗号分隔 |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 否 | PostgreSQL 连接信息（默认与 `deploy/docker-compose.yml` 一致） |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `REDIS_DB` | 否 | Redis 连接信息（默认与 `deploy/docker-compose.yml` 一致） |
+| `JWT_SECRET_KEY` | 是 | JWT HS256 签名密钥（建议用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成） |
+| `REFRESH_COOKIE_SECURE` | 否 | 本地 HTTP 开发设 `false`，线上 HTTPS 设 `true` |
+| `DEEPSEEK_API_KEY` / `CHAT_MODEL` | 是 | DeepSeek 密钥与对话模型名 |
+| `MILVUS_HOST` / `MILVUS_PORT` / `MILVUS_COLLECTION_NAME` | 否 | Milvus 向量库连接与集合名 |
+| `DASHSCOPE_API_KEY` / `EMBEDDING_MODEL` / `MINERU_TOKEN` | 是 | RAG 条款向量化与 PDF 解析配置 |
+
 ### 1. 一键启动基础中间件
 ```bash
 cd deploy
@@ -152,10 +176,13 @@ cd agent-service
 # 1. 复制环境变量模板并填写真实数据库、Redis、LLM 密钥
 cp .env.example .env
 
-# 2. 使用 uv 创建虚拟环境并安装依赖
+# 2. 使用 uv 创建虚拟环境并安装依赖（会自动拉取 Python 3.14）
 uv sync
 
-# 3. 启动后端服务
+# 3. 首次启动前将保险条款 PDF 向量化写入 Milvus（约需 1-2 分钟，仅首次执行）
+uv run python scripts/ingest_rag.py
+
+# 4. 启动后端服务
 uv run python -m app.main
 ```
 启动成功后（`APP_DEBUG=true`），可访问 `http://127.0.0.1:8001/docs` 查看 Swagger 接口文档。
