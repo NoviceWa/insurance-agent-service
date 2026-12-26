@@ -102,9 +102,11 @@ class InsurancePlanRepository:
         self,
         plan_id: UUID,
         user_id: int,
+        *,
+        for_update: bool = False,
     ) -> InsurancePlan | None:
-        """8.4 / 8.5 按方案 ID 与归属用户查询方案详情"""
-        return await self.session.scalar(
+        """8.4 / 8.5 按方案 ID 与归属用户查询方案详情；写操作可开启行级悲观锁"""
+        stmt = (
             select(InsurancePlan)
             .where(
                 InsurancePlan.id == plan_id,
@@ -112,6 +114,9 @@ class InsurancePlanRepository:
             )
             .options(*self._plan_load_options())
         )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return await self.session.scalar(stmt)
 
     async def upsert_current(
         self,

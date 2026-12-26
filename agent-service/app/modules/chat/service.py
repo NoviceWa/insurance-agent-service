@@ -34,7 +34,6 @@ class ChatService:
         # 2.校验通过后，调用Agent
 
         # 2.1.准备Agent输入
-                # 2.1.准备Agent输入
         if request.decision:
             _input = Command(resume=request.decision)
         else:
@@ -77,9 +76,11 @@ class ChatService:
             if method == 'custom':
                 data = event["params"]["data"]
                 if isinstance(data, dict) and data.get("type") == "additional_info":
-                    additional_info = data.get("data", {})
-                    yield ServerSentEvent(data=additional_info, event="additional_info")
-                    
+                    chunk_info = data.get("data", {})
+                    if isinstance(chunk_info, dict):
+                        additional_info.update(chunk_info)
+                    yield ServerSentEvent(data=chunk_info, event="additional_info")
+
         interrupts = await stream.interrupts()
         for item in interrupts:
             yield ServerSentEvent(data=item.value, event="interrupt")

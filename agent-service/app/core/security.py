@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 import jwt
-from fastapi import Depends, Header
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 
@@ -92,20 +92,15 @@ def decode_token(
 
 async def get_current_user_id(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    x_user_id: Annotated[int | None, Header(alias="x-user-id")] = None,
 ) -> int:
     """
-    获取当前登录用户 ID（平滑兼容模式）：
-    1. 优先校验 Authorization: Bearer <access_token>
-    2. 未传 Authorization 时，暂时回退读取 x-user-id（方便兼容旧前端）
+    获取当前登录用户 ID（严格 JWT Bearer 鉴权）：
+    仅校验 Authorization: Bearer <access_token>，缺失、无效或过期一律返回 401。
     """
-    if credentials is not None:
-        try:
-            return decode_token(credentials.credentials, expected_type="access")
-        except (jwt.InvalidTokenError, ValueError) as exc:
-            raise UnauthorizedError from exc
+    if credentials is None:
+        raise UnauthorizedError
 
-    if x_user_id is not None:
-        return x_user_id
-
-    raise UnauthorizedError
+    try:
+        return decode_token(credentials.credentials, expected_type="access")
+    except (jwt.InvalidTokenError, ValueError) as exc:
+        raise UnauthorizedError from exc

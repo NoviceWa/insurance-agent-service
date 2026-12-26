@@ -81,7 +81,7 @@ class InsurancePlanService:
     ) -> InsurancePlan:
         """8.5 标记方案项已投保、重算方案状态并同步生成教学保单"""
         async with self.session.begin():
-            plan = await self.repository.find_owned(plan_id, user_id)
+            plan = await self.repository.find_owned(plan_id, user_id, for_update=True)
             if plan is None:
                 raise PlanItemNotFoundError
 

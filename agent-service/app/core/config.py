@@ -44,6 +44,15 @@ class AppSettings(EnvSettings):
     host: str = Field(alias="APP_HOST", default="127.0.0.1")
     port: int = Field(alias="APP_PORT", default=8001)
     debug: bool = Field(alias="APP_DEBUG", default=True, description="是否开启FastAPI的DEBUG模式")
+    cors_origins: str = Field(
+        alias="CORS_ORIGINS",
+        default="http://localhost:5173,http://127.0.0.1:5173",
+        description="允许跨域的前端域名，多个用英文逗号分隔",
+    )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 class DatabaseSettings(EnvSettings):
     """数据库相关设置"""
@@ -115,11 +124,6 @@ class AuthSettings(EnvSettings):
     )
 
 class Settings(BaseSettings):
-    app: AppSettings = Field(default_factory=AppSettings)
-    db: DatabaseSettings = Field(default_factory=DatabaseSettings)
-    llm: LLMSettings = Field(default_factory=LLMSettings)
-    logging: LoggingSettings = Field(default_factory=LoggingSettings)
-    rag: RAGSettings = Field(default_factory=RAGSettings)
     app: AppSettings = Field(default_factory=AppSettings)
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
