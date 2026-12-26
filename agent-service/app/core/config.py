@@ -123,9 +123,24 @@ class AuthSettings(EnvSettings):
         default=False,  # 本地 HTTP 开发环境为 False，线上 HTTPS 改为 True
     )
 
+class RedisSettings(EnvSettings):
+    """Redis 相关配置"""
+
+    host: str = Field(alias="REDIS_HOST", default="127.0.0.1")
+    port: int = Field(alias="REDIS_PORT", default=6379)
+    password: str | None = Field(alias="REDIS_PASSWORD", default=None)
+    db: int = Field(alias="REDIS_DB", default=0)
+
+    @computed_field
+    @property
+    def url(self) -> str:
+        auth = f":{self.password}@" if self.password else ""
+        return f"redis://{auth}{self.host}:{self.port}/{self.db}"
+
 class Settings(BaseSettings):
     app: AppSettings = Field(default_factory=AppSettings)
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    redis: RedisSettings = Field(default_factory=RedisSettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     rag: RAGSettings = Field(default_factory=RAGSettings)

@@ -12,6 +12,10 @@ from app.modules.auth.schemas import (
 )
 from app.modules.auth.service import AuthService
 
+from typing import Annotated
+from fastapi.security import HTTPAuthorizationCredentials
+from app.core.security import bearer_scheme, revoke_token
+
 router = APIRouter(prefix="/api/v1/auth", tags=["认证接口"])
 
 
@@ -91,7 +95,18 @@ async def refresh(
 
 
 @router.post("/logout", response_model=LogoutResponse)
-async def logout(response: Response) -> LogoutResponse:
-    """退出登录"""
+async def logout(
+    request: Request,
+    response: Response,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> LogoutResponse:
+    """退出登录：清除 Cookie 并将当前双 Token 加入 Redis 黑名单"""
+    if credentials is not None:
+        await revoke_token(credentials.credentials, expected_type="access")
+
+    refresh_token = request.cookies.get(settings.auth.refresh_cookie_name)
+    if refresh_token:
+        await revoke_token(refresh_token, expected_type="refresh")
+
     _clear_refresh_cookie(response)
     return LogoutResponse(ok=True)

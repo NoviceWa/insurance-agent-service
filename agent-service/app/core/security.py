@@ -9,6 +9,16 @@ from pwdlib import PasswordHash
 from app.core.config import settings
 from app.core.exceptions import ApplicationError
 
+import time
+from uuid import uuid4
+
+from redis.exceptions import RedisError
+
+from app.core.logging import get_logger
+from app.infra.redis import redis_client
+
+logger = get_logger(__name__)
+
 # 1. 密码哈希器（Argon2id 算法，pwdlib 官方推荐）
 password_hasher = PasswordHash.recommended()
 
@@ -41,8 +51,9 @@ def _create_token(
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
-        "sub": str(user_id),  # JWT 标准规定 sub（主题/用户标识）为字符串
-        "type": token_type,   # 区分 access 和 refresh，防止拿 refresh 当 access 用
+        "sub": str(user_id),  # Subject：用户 ID
+        "type": token_type,   # 区分 access 和 refresh
+        "jti": uuid4().hex,   # JWT ID：唯一编号，用于 Redis 黑名单精准吊销
         "iat": now,
         "exp": now + expires_delta,
     }
@@ -90,17 +101,85 @@ def decode_token(
     return int(sub)
 
 
+def decode_token_payload(
+    token: str,
+    expected_type: Literal["access", "refresh"],
+) -> dict:
+    """解析并校验 JWT，返回完整 payload（包含 sub、jti、exp）"""
+    payload = jwt.decode(
+        token,
+        settings.auth.jwt_secret_key,
+        algorithms=[settings.auth.jwt_algorithm],
+    )
+    if payload.get("type") != expected_type:
+        raise jwt.InvalidTokenError("Token type mismatch")
+
+    if not payload.get("sub"):
+        raise jwt.InvalidTokenError("Missing subject")
+    return payload
+
+
+def decode_token(
+    token: str,
+    expected_type: Literal["access", "refresh"],
+) -> int:
+    """解析并校验 JWT，返回 user_id"""
+    payload = decode_token_payload(token, expected_type=expected_type)
+    return int(payload["sub"])
+
+
+async def revoke_token(
+    token: str,
+    expected_type: Literal["access", "refresh"],
+) -> None:
+    """将尚未过期的 Token 加入 Redis 黑名单，TTL 设为剩余有效期（到期自动清理）"""
+    try:
+        payload = decode_token_payload(token, expected_type=expected_type)
+    except (jwt.InvalidTokenError, ValueError):
+        return  # 已过期或无效的 Token 无需再拉黑
+
+    jti = payload.get("jti")
+    exp = payload.get("exp")
+    if not jti or not exp:
+        return
+
+    ttl = int(exp - time.time())
+    if ttl <= 0:
+        return
+
+    try:
+        await redis_client.set(f"jwt:blacklist:{jti}", "1", ex=ttl)
+    except RedisError:
+        logger.warning("写入 JWT 黑名单失败（Redis 不可用）", jti=jti)
+
+
+async def is_token_revoked(jti: str | None) -> bool:
+    """检查 Token 是否已被吊销（在 Redis 黑名单中）"""
+    if not jti:
+        return False
+    try:
+        return bool(await redis_client.exists(f"jwt:blacklist:{jti}"))
+    except RedisError:
+        logger.warning("查询 JWT 黑名单失败（Redis 不可用）", jti=jti)
+        return False
+
+
 async def get_current_user_id(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> int:
     """
-    获取当前登录用户 ID（严格 JWT Bearer 鉴权）：
-    仅校验 Authorization: Bearer <access_token>，缺失、无效或过期一律返回 401。
+    获取当前登录用户 ID（严格 JWT Bearer 鉴权 + Redis 黑名单校验）
     """
     if credentials is None:
         raise UnauthorizedError
 
     try:
-        return decode_token(credentials.credentials, expected_type="access")
+        payload = decode_token_payload(credentials.credentials, expected_type="access")
+        user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, ValueError) as exc:
         raise UnauthorizedError from exc
+
+    if await is_token_revoked(payload.get("jti")):
+        raise UnauthorizedError
+
+    return user_id

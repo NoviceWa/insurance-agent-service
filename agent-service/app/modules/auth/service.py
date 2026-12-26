@@ -5,8 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import (
     create_access_token,
     create_refresh_token,
-    decode_token,
+    decode_token_payload,
     hash_password,
+    is_token_revoked,
     verify_password,
 )
 from app.modules.auth.exceptions import (
@@ -76,14 +77,18 @@ class AuthService:
         self,
         refresh_token: str | None,
     ) -> tuple[AuthResponse, str]:
-        """刷新令牌：校验 refresh_token -> 查库确认用户存在且未被停用 -> 签发新双 Token"""
+        """刷新令牌：校验 refresh_token 与黑名单 -> 查库确认用户存在且未被停用 -> 签发新双 Token"""
         if not refresh_token:
             raise InvalidRefreshTokenError
 
         try:
-            user_id = decode_token(refresh_token, expected_type="refresh")
+            payload = decode_token_payload(refresh_token, expected_type="refresh")
+            user_id = int(payload["sub"])
         except (jwt.InvalidTokenError, ValueError) as exc:
             raise InvalidRefreshTokenError from exc
+
+        if await is_token_revoked(payload.get("jti")):
+            raise InvalidRefreshTokenError
 
         user = await self.repository.find_by_id(user_id)
         if user is None:

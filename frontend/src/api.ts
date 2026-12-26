@@ -135,9 +135,11 @@ export async function register(payload: {
 }
 
 export async function logoutRequest(): Promise<void> {
+  const token = getAccessToken();
   await fetch(`${API_BASE}/auth/logout`, {
     method: 'POST',
     credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
 }
 
