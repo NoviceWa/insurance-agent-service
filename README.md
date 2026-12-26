@@ -1,0 +1,169 @@
+# 安心保（Anxinbao）— AI 智能保险顾问与保险商城系统
+
+面向个人与家庭保障场景的 **多 Agent 智能保险顾问 + 全链路保险业务后端**（Monorepo），覆盖「注册登录 → 产品浏览与动态试算 → AI 顾问需求梳理与条款问答 → 人工确认保存保险方案 → 模拟投保出单 → 我的保单 → AI 理赔助手与理赔指引/PDF 申请表下载」完整闭环。
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TB
+    FE["Frontend (React 18 + TypeScript + Vite + Ant Design)"]
+
+    subgraph API["Backend: agent-service (FastAPI + Async SQLAlchemy 2.0)"]
+        MW["RequestContextMiddleware (X-Request-ID + 耗时日志)"]
+        RL["DistributedRateLimiter (Redis ZSET + Lua 滑动窗口)"]
+        AUTH["JWT Bearer + Redis jti 黑名单鉴权"]
+
+        subgraph BIZ["业务模块 (REST API /api/v1)"]
+            M1["auth (注册/登录/刷新/登出)"]
+            M2["product & pricing (产品/候选/试算模板/报价)"]
+            M3["insurance_plan (方案管理/标记投保)"]
+            M4["policy & claim (保单/理赔进度/理赔指引/PDF)"]
+            M5["chat_thread & chat (会话管理/SSE流式对话)"]
+        end
+
+        subgraph AGENT["LangGraph 多 Agent 编排"]
+            ORCH["IntentRouter (规则寒暄 + LLM 意图路由)"]
+            A1["Chitchat Agent (闲聊轮次控制)"]
+            A2["Insurance Advisor Agent (选品/条款RAG/方案interrupt确认)"]
+            A3["Claim Assistant Agent (保单卡片推送/理赔进度/理赔指引)"]
+        end
+    end
+
+    PG[("PostgreSQL 16\n业务表 + LangGraph Checkpointer")]
+    RD[("Redis 7\nJWT黑名单 + 分布式限流")]
+    MV[("Milvus\n条款混合检索向量库")]
+    LLM["DeepSeek LLM / DashScope Embedding"]
+
+    FE -->|"HTTP / SSE (Vite Proxy /api)"| MW --> RL --> AUTH
+    AUTH --> BIZ
+    M5 --> ORCH
+    ORCH --> A1 & A2 & A3
+    BIZ --> PG
+    A2 & A3 --> PG
+    A2 & A3 --> MV
+    A1 & A2 & A3 --> LLM
+    AUTH & RL --> RD
+```
+
+---
+
+## 核心工程亮点
+
+1. **多 Agent 意图编排与人机协同（Human-in-the-Loop）**
+   - 基于 LangGraph 构建「规则寒暄前置过滤 + LLM 结构化意图路由」主图，按意图分发至闲聊、保险推荐、理赔助手三个子 Agent。
+   - 推荐方案落库前通过 `interrupt()` 暂停图状态并持久化至 PostgreSQL Checkpointer，前端用户点击「确认保存方案」后通过 `Command(resume=...)` 精确恢复执行。
+   - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片、保单卡片与条款引用来源，并合并持久化至会话历史。
+2. **双 Token 安全认证与 0 秒登出吊销**
+   - 密码采用 `pwdlib`（Argon2id）加盐单向哈希存储；认证采用短期 `access_token`（Bearer Header）+ 长期 `refresh_token`（`HttpOnly` Cookie）双令牌机制，前端收到 `401` 自动并发去重刷新并无感重试。
+   - Token 内置唯一 `jti`，退出登录时将未过期的 `access_token` 与 `refresh_token` 写入 Redis 黑名单并将 `TTL` 设为剩余有效期，实现 0 秒立即失效且自动过期清理。
+3. **分布式防刷与全链路可观测性**
+   - 基于 **Redis `ZSET` + Lua 原子脚本** 实现分布式滑动窗口限流，保护 `/auth/register`、`/auth/login` 与 `/chat` 接口；Redis 异常时自动优雅降级至单机内存限流。
+   - 自研 `RequestContextMiddleware` 为每次请求生成/透传 `X-Request-ID`，绑定至 `structlog.contextvars`，自动贯穿整条业务日志并输出接口耗时。
+4. **生产级数据库与并发实践**
+   - **分组取 Top-N**：`GET /api/v1/products/candidates` 采用 SQL 窗口函数 `ROW_NUMBER() OVER (PARTITION BY category ORDER BY id ASC)` 单条 SQL 完成多险种限额筛选。
+   - **消除异步 N+1 查询**：所有多表嵌套查询统一通过 `selectinload` 链式预加载关联的方案项、产品与保单。
+   - **并发幂等出单**：标记方案项已投保（`PATCH .../insured`）在事务内使用 `SELECT ... FOR UPDATE` 行级悲观锁 + 状态幂等判断，原子完成方案项更新、方案状态机推进（`uninsured → applying → insured`）及保单 JSONB 快照落库。
+   - **数据级防越权**：全部私有资源查询将 `user_id` 写入 SQL `WHERE` 条件，非本人资源统一返回 `404` 防止 IDOR 探测。
+
+---
+
+## 技术栈
+
+| 层级 | 技术选型 |
+| :--- | :--- |
+| **前端** | React 18、TypeScript 5、Vite 6、Ant Design 5 |
+| **后端框架** | Python 3.12+、FastAPI、Uvicorn、Pydantic v2、pydantic-settings、structlog |
+| **AI / RAG** | LangChain、LangGraph、langgraph-checkpoint-postgres、DeepSeek、DashScope、PyMilvus、MinerU |
+| **数据与中间件** | PostgreSQL 16（asyncpg + SQLAlchemy 2.0 异步 ORM）、Redis 7（redis.asyncio）、Milvus |
+| **安全认证** | PyJWT（HS256）、pwdlib（Argon2id） |
+
+---
+
+## 目录结构
+
+```text
+insurance/
+├── agent-service/                 # FastAPI + LangGraph 后端服务
+│   ├── app/
+│   │   ├── agents/                # 多 Agent 编排（orchestrator / intent_router / chitchat / insurance_advisor / claim_assistant / tools）
+│   │   ├── common/                # SQLAlchemy Base 与时间戳 Mixin
+│   │   ├── core/                  # 配置、日志、统一异常、JWT安全、Request-ID中间件、Redis分布式限流
+│   │   ├── infra/                 # PostgreSQL 异步连接池、Redis 异步连接池、LangGraph Checkpointer
+│   │   ├── modules/               # 分层业务模块（Router -> Service -> Repository -> Model/Schema/Exception）
+│   │   │   ├── auth/              # 注册、登录、刷新、退出
+│   │   │   ├── product/           # 产品列表、候选产品、产品详情、关键词搜索
+│   │   │   ├── pricing/           # 动态保费试算模板、Mock 算价与报价单落库
+│   │   │   ├── insurance_plan/    # 保险方案 CRUD、标记投保与自动出单
+│   │   │   ├── policy/            # 保单列表与详情查询
+│   │   │   ├── claim/             # 理赔记录、理赔指引与 PDF 申请表下载
+│   │   │   ├── chat_thread/       # 会话管理与历史消息读取
+│   │   │   └── chat/              # SSE 流式对话与中断恢复
+│   │   ├── rag/                   # 条款切分、Embedding、Milvus 混合检索
+│   │   └── main.py                # FastAPI 启动入口与生命周期管理
+│   ├── data/                      # 原始保险条款/费率表 PDF 与理赔申请表模板
+│   ├── scripts/                   # RAG 知识库入库脚本
+│   ├── .env.example               # 环境变量模板
+│   └── pyproject.toml
+├── deploy/                        # 基础设施一键部署（PostgreSQL / Redis / Milvus / MinIO / etcd / Attu）
+│   ├── docker-compose.yml
+│   ├── milvus/user.yaml
+│   └── postgres/init/             # 数据库初始化建表与种子 SQL
+├── frontend/                      # React + Vite 前端应用
+│   ├── src/                       # 首页商城、智能顾问页、投保流程页、保单与理赔中心抽屉
+│   └── vite.config.ts
+└── README.md
+```
+
+---
+
+## 核心接口一览（`/api/v1`）
+
+| 模块 | 方法与路径 | 需登录 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **认证** | `POST /auth/register`、`POST /auth/login` | 否 | 注册 / 登录（签发 `access_token` + `HttpOnly` `refresh_token` Cookie，已限流） |
+| **认证** | `POST /auth/refresh`、`POST /auth/logout` | 否 | 无感刷新令牌 / 清除 Cookie 并将双 Token 写入 Redis 黑名单 |
+| **产品** | `GET /products`、`GET /products/candidates`、`GET /products/{product_id}` | 否 | 产品列表、窗口函数分组候选、产品详情 |
+| **试算** | `GET /products/{product_id}/pricing-schema`、`POST /premium/calculate` | 否 | 查询动态表单模板 / 按模板校验并生成报价单 |
+| **保险方案** | `GET/PUT /insurance-plans/current`、`GET /insurance-plans`、`GET /insurance-plans/{plan_id}` | 是 | 方案列表、当前方案查询与保存、按 ID 查详情 |
+| **保险方案** | `PATCH /insurance-plans/{plan_id}/items/{item_id}/insured` | 是 | 行级锁幂等标记已投保，更新方案状态并同步生成保单 |
+| **保单** | `GET /policies`、`GET /policies/{policy_id}` | 是 | 查询保单列表（支持 `status` 筛选）与保单详情 |
+| **理赔** | `GET /claims`、`GET /claims/{claim_id}`、`GET /claim-guides/{policy_id}` | 是 | 查询理赔记录、理赔详情与按险种生成的理赔指引 |
+| **理赔** | `GET /claim-guides/application-form` | 否 | `FileResponse` 流式下载理赔申请表 PDF |
+| **会话/对话** | `GET/POST /chat-threads`、`PATCH/DELETE /chat-threads/{id}`、`GET /chat-threads/{id}/messages` | 是 | 会话管理与历史消息/卡片状态读取 |
+| **会话/对话** | `POST /chat` | 是 | SSE 流式多 Agent 对话与 `interrupt` 人工确认恢复（已限流） |
+
+---
+
+## 快速启动
+
+### 1. 一键启动基础中间件
+```bash
+cd deploy
+docker compose up -d
+```
+自动拉起 **PostgreSQL 16**（含初始化建表 SQL）、**Redis 7**、**Milvus**、**MinIO**、**etcd** 与 **Attu**。
+
+### 2. 启动后端（`agent-service`，默认端口 `8001`）
+```bash
+cd agent-service
+
+# 1. 复制环境变量模板并填写真实数据库、Redis、LLM 密钥
+cp .env.example .env
+
+# 2. 使用 uv 创建虚拟环境并安装依赖
+uv sync
+
+# 3. 启动后端服务
+uv run python -m app.main
+```
+启动成功后（`APP_DEBUG=true`），可访问 `http://127.0.0.1:8001/docs` 查看 Swagger 接口文档。
+
+### 3. 启动前端（`frontend`，默认端口 `5173`）
+```bash
+cd frontend
+npm install
+npm run dev
+```
+浏览器打开 `http://localhost:5173`（Vite 已配置 `/api` 代理至 `http://127.0.0.1:8001`）。
