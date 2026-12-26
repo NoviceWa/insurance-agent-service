@@ -11,6 +11,7 @@ import uvicorn
 from contextlib import asynccontextmanager
 
 from app.core.exceptions import ApplicationError
+from app.core.middleware import RequestContextMiddleware
 
 # 初始化日志系统
 configure_logging(settings.logging.level)
@@ -52,6 +53,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestContextMiddleware)
 
 from app.modules.auth.router import router as auth_router
 from app.modules.product.router import router as product_router

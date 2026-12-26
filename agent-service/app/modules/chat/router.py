@@ -3,6 +3,7 @@ from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fastapi import APIRouter, Depends, Request
+from app.core.rate_limit import rate_limit
 from app.core.security import get_current_user_id
 from app.infra.database import get_session
 from app.modules.chat.schemas import ChatRequest
@@ -21,7 +22,11 @@ async def get_chat_service(
         agent=request.app.state.agent,
     )
 
-@router.post("", response_class=EventSourceResponse)
+@router.post(
+    "",
+    response_class=EventSourceResponse,
+    dependencies=[Depends(rate_limit("chat", max_requests=20, window_seconds=60))],
+)
 async def chat(
     request: ChatRequest,
     user_id: Annotated[int, Depends(get_current_user_id)],

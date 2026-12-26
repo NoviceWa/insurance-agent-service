@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.rate_limit import rate_limit
 from app.infra.database import get_session
 from app.modules.auth.schemas import (
     AuthResponse,
@@ -44,7 +45,11 @@ def _clear_refresh_cookie(response: Response) -> None:
     )
 
 
-@router.post("/register", response_model=AuthResponse)
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("auth_register", max_requests=5, window_seconds=60))],
+)
 async def register(
     data: RegisterRequest,
     response: Response,
@@ -56,7 +61,11 @@ async def register(
     return auth_response
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("auth_login", max_requests=10, window_seconds=60))],
+)
 async def login(
     data: LoginRequest,
     response: Response,

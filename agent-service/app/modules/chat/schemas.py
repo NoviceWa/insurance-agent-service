@@ -8,7 +8,7 @@ class ChatRequest(BaseModel):
     """基础对话请求"""
 
     thread_id: UUID
-    message: str | None = Field(default=None, min_length=1)
+    message: str | None = Field(default=None, min_length=1, max_length=2000)
     decision: dict[str, Any] | None = None
 
     @model_validator(mode="after")
