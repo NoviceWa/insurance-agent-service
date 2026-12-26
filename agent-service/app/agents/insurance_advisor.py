@@ -1,6 +1,7 @@
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from app.agents.middleware import build_trim_middleware
 
 from app.agents.schemas import InsuranceAgentContext
 from app.agents.tools import (
@@ -48,6 +49,7 @@ def init_insurance_agent():
             save_insurance_plan,
         ],
         system_prompt=SYSTEM_PROMPT,
+        middleware=[build_trim_middleware(max_tokens=settings.llm.agent_context_max_tokens)],
         checkpointer=True,
         context_schema=InsuranceAgentContext,
     )

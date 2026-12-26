@@ -93,6 +93,16 @@ class LLMSettings(EnvSettings):
     """模型相关配置"""
     api_key: str = Field(alias="DEEPSEEK_API_KEY")
     chat_model: str = Field(alias="CHAT_MODEL", default="deepseek-v4-flash")
+    agent_context_max_tokens: int = Field(
+        alias="AGENT_CONTEXT_MAX_TOKENS",
+        default=12000,
+        description="业务子 Agent（推荐/理赔）上下文裁剪预算（approximate 单位）",
+    )
+    chitchat_context_max_tokens: int = Field(
+        alias="CHITCHAT_CONTEXT_MAX_TOKENS",
+        default=4000,
+        description="闲聊子 Agent 上下文裁剪预算（approximate 单位）",
+    )
 
 class LoggingSettings(EnvSettings):
     """日志相关配置"""

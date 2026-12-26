@@ -1,4 +1,5 @@
 from typing import NotRequired
+from app.agents.middleware import trim_conversation_messages
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage
@@ -57,8 +58,12 @@ class ChitchatAgent:
                 ]
             }
 
+        recent_messages = trim_conversation_messages(
+            state["messages"],
+            max_tokens=settings.llm.chitchat_context_max_tokens,
+        )
         response = await self.model.ainvoke(
-            [SystemMessage(content=SYSTEM_MESSAGE), *state["messages"]]
+            [SystemMessage(content=SYSTEM_MESSAGE), *recent_messages]
         )
         return {
             "messages": [response],
