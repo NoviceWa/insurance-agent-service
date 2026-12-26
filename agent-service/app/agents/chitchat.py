@@ -8,6 +8,7 @@ from langgraph.graph import StateGraph
 from app.agents.schemas import InsuranceAgentState
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.agents.middleware import build_system_with_memory, prepare_context_messages
 
 logger = get_logger(__name__)
 
@@ -58,13 +59,16 @@ class ChitchatAgent:
                 ]
             }
 
-        recent_messages = trim_conversation_messages(
+        recent_messages = prepare_context_messages(
             state["messages"],
             max_tokens=settings.llm.chitchat_context_max_tokens,
+            summarized_count=int(state.get("summarized_count") or 0),
         )
-        response = await self.model.ainvoke(
-            [SystemMessage(content=SYSTEM_MESSAGE), *recent_messages]
+        system_msg = build_system_with_memory(
+            SYSTEM_MESSAGE,
+            state.get("memory_summary"),
         )
+        response = await self.model.ainvoke([system_msg, *recent_messages])
         return {
             "messages": [response],
             "chitchat_count": count + 1,

@@ -8,6 +8,7 @@ from .intent_router import intent_router
 from app.agents.chitchat import init_chitchat_agent
 from app.agents.insurance_advisor import init_insurance_agent
 from app.agents.claim_assistant import init_claim_agent
+from app.agents.memory_compressor import compress_memory_node
 # 一、定义节点
 
 # 1.路由节点
@@ -97,11 +98,13 @@ def init_insurance_orchestrator(
     builder.add_node("claim", init_claim_agent())
     builder.add_node("human_handoff", human_handoff_node)
     builder.add_node("fallback", fallback_node)
+    builder.add_node("compress_memory", compress_memory_node)
 
     builder.add_edge(START, "route")
-    builder.add_edge("chitchat", END)
-    builder.add_edge("recommendation_plan", END)
-    builder.add_edge("claim", END)
+    builder.add_edge("chitchat", "compress_memory")
+    builder.add_edge("recommendation_plan", "compress_memory")
+    builder.add_edge("claim", "compress_memory")
+    builder.add_edge("compress_memory", END)
     builder.add_edge("human_handoff", END)
     builder.add_edge("fallback", END)
 

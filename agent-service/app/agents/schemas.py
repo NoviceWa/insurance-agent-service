@@ -1,14 +1,16 @@
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired
 
-from langgraph.graph import MessagesState
+from langchain.agents import AgentState
 from pydantic import BaseModel, Field
+
 
 @dataclass(frozen=True)
 class InsuranceAgentContext:
     """保险顾问Agent运行时上下文"""
 
     user_id: int
+
 
 # 路由意图常量
 Intent = Literal[
@@ -38,12 +40,16 @@ def merge_additional_info(
     return {**(left or {}), **(right or {})}
 
 
-class InsuranceAgentState(MessagesState):
-    """保险顾问主Graph状态"""
+class InsuranceAgentState(AgentState):
+    """保险顾问主Graph与子Agent共享状态"""
 
-    active_workflow: Intent     # 本轮对话激活的工作流
-    previous_workflow: Intent   # 上一轮对话激活的工作流
-    additional_info: Annotated[ # 记录AI回答中的引用来源信息
-        dict[str, AdditionalInfo],
-        merge_additional_info,
+    active_workflow: NotRequired[Intent]     # 本轮对话激活的工作流
+    previous_workflow: NotRequired[Intent]   # 上一轮对话激活的工作流
+    additional_info: NotRequired[            # 记录AI回答中的引用来源信息
+        Annotated[
+            dict[str, AdditionalInfo],
+            merge_additional_info,
+        ]
     ]
+    memory_summary: NotRequired[str]         # 早期历史对话的结构化滚动摘要
+    summarized_count: NotRequired[int]       # 已压缩进摘要的历史消息条数（水位线游标）

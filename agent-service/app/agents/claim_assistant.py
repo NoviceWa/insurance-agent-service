@@ -1,8 +1,8 @@
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from app.agents.middleware import build_trim_middleware
+from app.agents.schemas import InsuranceAgentContext, InsuranceAgentState
 
-from app.agents.schemas import InsuranceAgentContext
 from app.agents.tools import (
     get_policy_claim_guide,
     query_product_clause,
@@ -46,6 +46,7 @@ def init_claim_agent():
         ],
         system_prompt=SYSTEM_PROMPT,
         middleware=[build_trim_middleware(max_tokens=settings.llm.agent_context_max_tokens)],
+        state_schema=InsuranceAgentState,
         checkpointer=True,
         context_schema=InsuranceAgentContext,
     )
