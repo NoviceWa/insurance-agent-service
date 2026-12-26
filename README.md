@@ -28,6 +28,7 @@ flowchart TB
             A1["Chitchat Agent (闲聊轮次控制)"]
             A2["Insurance Advisor Agent (选品/条款RAG/方案interrupt确认)"]
             A3["Claim Assistant Agent (保单卡片推送/理赔进度/理赔指引)"]
+            MEM["MemoryCompressor (双水位线静默滚动摘要)"]
         end
     end
 
@@ -40,10 +41,12 @@ flowchart TB
     AUTH --> BIZ
     M5 --> ORCH
     ORCH --> A1 & A2 & A3
+    A1 & A2 & A3 --> MEM
     BIZ --> PG
     A2 & A3 --> PG
     A2 & A3 --> MV
-    A1 & A2 & A3 --> LLM
+    A1 & A2 & A3 -->|"Context Middleware 组装"| LLM
+    MEM -->|"TAG_NOSTREAM 静默摘要"| LLM
     AUTH & RL --> RD
 ```
 
@@ -55,13 +58,18 @@ flowchart TB
    - 基于 LangGraph 构建「规则寒暄前置过滤 + LLM 结构化意图路由」主图，按意图分发至闲聊、保险推荐、理赔助手三个子 Agent。
    - 推荐方案落库前通过 `interrupt()` 暂停图状态并持久化至 PostgreSQL Checkpointer，前端用户点击「确认保存方案」后通过 `Command(resume=...)` 精确恢复执行。
    - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片、保单卡片与条款引用来源，并合并持久化至会话历史。
-2. **双 Token 安全认证与 0 秒登出吊销**
+2. **企业级三层记忆压缩与 Context Engineering**
+   - **展示层与推理层解耦**：PostgreSQL Checkpointer 完整保留原始消息历史供前端回溯与审计；推理前通过 `@wrap_model_call` 中间件按 `summarized_count` 游标实时组装上下文并注入历史摘要，绝不篡改原始状态。
+   - **历史工具结果折叠**：通过 `model_copy` 自动折叠历史轮次超过 300 字符的 `ToolMessage`（如 RAG 条款原文、产品列表 JSON），保留 `tool_call_id` 合法配对，同时 100% 完整保留当前轮次工具结果。
+   - **中英文 Token 估算与硬上限兜底**：内置中英文混合权重估算器（中文 ~0.7 / ASCII ~0.25）配合 `trim_messages(..., strategy="last", start_on="human")` 兜底裁剪，绝不拆散 `tool_calls` 与 `ToolMessage` 配对，支持通过 `.env` 按场景配置预算（默认 `12000` / `4000`）。
+   - **双水位线静默滚动摘要**：每轮对话后经 `compress_memory` 节点检查未压缩段 Token；未达高水位不触发以保护 Prompt Cache 前缀命中，触达高水位后保留最近 3 轮原文，携带 `TAG_NOSTREAM` 静默将更早对话增量合并为四栏结构化摘要（用户画像 / 已讨论产品 / 已保存方案与保单 / 待跟进事项）并推进游标，确保内部摘要绝不泄漏到前端 SSE 流。
+3. **双 Token 安全认证与 0 秒登出吊销**
    - 密码采用 `pwdlib`（Argon2id）加盐单向哈希存储；认证采用短期 `access_token`（Bearer Header）+ 长期 `refresh_token`（`HttpOnly` Cookie）双令牌机制，前端收到 `401` 自动并发去重刷新并无感重试。
    - Token 内置唯一 `jti`，退出登录时将未过期的 `access_token` 与 `refresh_token` 写入 Redis 黑名单并将 `TTL` 设为剩余有效期，实现 0 秒立即失效且自动过期清理。
-3. **分布式防刷与全链路可观测性**
+4. **分布式防刷与全链路可观测性**
    - 基于 **Redis `ZSET` + Lua 原子脚本** 实现分布式滑动窗口限流，保护 `/auth/register`、`/auth/login` 与 `/chat` 接口；Redis 异常时自动优雅降级至单机内存限流。
    - 自研 `RequestContextMiddleware` 为每次请求生成/透传 `X-Request-ID`，绑定至 `structlog.contextvars`，自动贯穿整条业务日志并输出接口耗时。
-4. **生产级数据库与并发实践**
+5. **生产级数据库与并发实践**
    - **分组取 Top-N**：`GET /api/v1/products/candidates` 采用 SQL 窗口函数 `ROW_NUMBER() OVER (PARTITION BY category ORDER BY id ASC)` 单条 SQL 完成多险种限额筛选。
    - **消除异步 N+1 查询**：所有多表嵌套查询统一通过 `selectinload` 链式预加载关联的方案项、产品与保单。
    - **并发幂等出单**：标记方案项已投保（`PATCH .../insured`）在事务内使用 `SELECT ... FOR UPDATE` 行级悲观锁 + 状态幂等判断，原子完成方案项更新、方案状态机推进（`uninsured → applying → insured`）及保单 JSONB 快照落库。
@@ -87,7 +95,7 @@ flowchart TB
 insurance/
 ├── agent-service/                 # FastAPI + LangGraph 后端服务
 │   ├── app/
-│   │   ├── agents/                # 多 Agent 编排（orchestrator / intent_router / chitchat / insurance_advisor / claim_assistant / tools）
+│   │   ├── agents/                # 多 Agent 编排（orchestrator / intent_router / chitchat / insurance_advisor / claim_assistant / middleware / memory_compressor / tools）
 │   │   ├── common/                # SQLAlchemy Base 与时间戳 Mixin
 │   │   ├── core/                  # 配置、日志、统一异常、JWT安全、Request-ID中间件、Redis分布式限流
 │   │   ├── infra/                 # PostgreSQL 异步连接池、Redis 异步连接池、LangGraph Checkpointer
@@ -159,6 +167,7 @@ insurance/
 | `JWT_SECRET_KEY` | 是 | JWT HS256 签名密钥（建议用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成） |
 | `REFRESH_COOKIE_SECURE` | 否 | 本地 HTTP 开发设 `false`，线上 HTTPS 设 `true` |
 | `DEEPSEEK_API_KEY` / `CHAT_MODEL` | 是 | DeepSeek 密钥与对话模型名 |
+| `AGENT_CONTEXT_MAX_TOKENS` / `CHITCHAT_CONTEXT_MAX_TOKENS` | 否 | 业务 Agent 与闲聊场景的上下文 Token 上限与摘要触发高水位（默认 `12000` / `4000`） |
 | `MILVUS_HOST` / `MILVUS_PORT` / `MILVUS_COLLECTION_NAME` | 否 | Milvus 向量库连接与集合名 |
 | `DASHSCOPE_API_KEY` / `EMBEDDING_MODEL` / `MINERU_TOKEN` | 是 | RAG 条款向量化与 PDF 解析配置 |
 
