@@ -109,3 +109,14 @@ async def test_get_current_user_id_enforces_blacklist_and_tolerates_redis_outage
         AsyncMock(side_effect=RedisError("redis down")),
     )
     assert await get_current_user_id(creds) == 108
+
+
+def test_production_mode_rejects_default_insecure_jwt_secret() -> None:
+    from pydantic import ValidationError
+    from app.core.config import AppSettings, AuthSettings, DEFAULT_INSECURE_JWT_SECRET, Settings
+
+    with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+        Settings(
+            app=AppSettings(APP_NAME="prod-service", APP_DEBUG=False),
+            auth=AuthSettings(JWT_SECRET_KEY=DEFAULT_INSECURE_JWT_SECRET),
+        )

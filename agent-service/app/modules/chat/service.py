@@ -13,6 +13,27 @@ from app.modules.chat_thread.repository import ChatThreadRepository
 from langgraph.types import Command
 
 
+def _merge_additional_chunk(target: AdditionalInfo, chunk: dict) -> None:
+    """合并同一轮对话中多次推送的附加卡片数据（如多产品条款对比时合并去重 clause_sources）"""
+    for key, value in chunk.items():
+        existing = target.get(key)
+        if key == "clause_sources" and isinstance(existing, list) and isinstance(value, list):
+            seen_ids = {
+                item.get("source_id")
+                for item in existing
+                if isinstance(item, dict) and item.get("source_id")
+            }
+            for item in value:
+                src_id = item.get("source_id") if isinstance(item, dict) else None
+                if src_id and src_id in seen_ids:
+                    continue
+                if src_id:
+                    seen_ids.add(src_id)
+                existing.append(item)
+        else:
+            target[key] = value
+
+
 class ChatService:
     def __init__(self, session: AsyncSession, agent: CompiledStateGraph):
         self.repository = ChatThreadRepository(session)
@@ -83,7 +104,7 @@ class ChatService:
                 if isinstance(data, dict) and data.get("type") == "additional_info":
                     chunk_info = data.get("data", {})
                     if isinstance(chunk_info, dict):
-                        additional_info.update(chunk_info)
+                        _merge_additional_chunk(additional_info, chunk_info)
                     yield ServerSentEvent(data=chunk_info, event="additional_info")
 
         interrupts = await stream.interrupts()

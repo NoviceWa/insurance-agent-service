@@ -1,14 +1,13 @@
 from typing import NotRequired
-from app.agents.middleware import trim_conversation_messages
 
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph
 
+from app.agents.middleware import build_system_with_memory, prepare_context_messages
 from app.agents.schemas import InsuranceAgentState
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.agents.middleware import build_system_with_memory, prepare_context_messages
 
 logger = get_logger(__name__)
 

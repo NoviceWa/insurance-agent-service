@@ -179,16 +179,67 @@ async def test_query_product_clause_degrades_to_db_on_rag_failure(
 
     monkeypatch.setattr(tools_mod, "AsyncSessionFactory", lambda: _OkSessionCtx())
     monkeypatch.setattr(tools_mod, "ProductService", _FakeProductService)
+    runtime = SimpleNamespace(
+        context=InsuranceAgentContext(user_id=1),
+        stream_writer=MagicMock(),
+    )
 
-    degraded = await tools_mod.query_product_clause.coroutine(query="等待期", product_id=1)
+    degraded = await tools_mod.query_product_clause.coroutine(
+        query="等待期", product_id=1, runtime=runtime
+    )
     assert "系统降级提示" in degraded and "尊享e生2025" in degraded
 
-    missing = await tools_mod.query_product_clause.coroutine(query="等待期", product_id=404)
+    missing = await tools_mod.query_product_clause.coroutine(
+        query="等待期", product_id=404, runtime=runtime
+    )
     assert "product_id=404" in missing and "search_products" in missing
 
     monkeypatch.setattr(tools_mod, "AsyncSessionFactory", lambda: _BrokenSessionCtx())
-    both_down = await tools_mod.query_product_clause.coroutine(query="等待期", product_id=1)
+    both_down = await tools_mod.query_product_clause.coroutine(
+        query="等待期", product_id=1, runtime=runtime
+    )
     assert "均暂时不可用" in both_down
+
+
+async def test_query_product_clause_pushes_clause_sources_and_formats_source_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    chunk_uuid = uuid4()
+    fake_chunk = SimpleNamespace(
+        id=chunk_uuid,
+        product_id=1,
+        clause_name="众安个人住院医疗保险条款",
+        section_path=["第二章 保险责任", "第一节 一般医疗保险金"],
+        content="一般医疗保险金年免赔额为1万元。",
+    )
+    fake_rag = types.ModuleType("app.rag")
+    fake_rag.retriever = SimpleNamespace(retrieve=AsyncMock(return_value=[fake_chunk]))
+    monkeypatch.setitem(sys.modules, "app.rag", fake_rag)
+
+    writer = MagicMock()
+    runtime = SimpleNamespace(
+        context=InsuranceAgentContext(user_id=1),
+        stream_writer=writer,
+    )
+
+    output = await tools_mod.query_product_clause.coroutine(
+        query="免赔额是多少", product_id=1, runtime=runtime
+    )
+    expected_source_id = f"SRC_{str(chunk_uuid).replace('-', '')[:8]}"
+    assert f"来源编号：{expected_source_id}" in output
+    assert "一般医疗保险金年免赔额为1万元" in output
+
+    writer.assert_called_once()
+    pushed = writer.call_args.args[0]
+    assert pushed["type"] == "additional_info"
+    sources = pushed["data"]["clause_sources"]
+    assert len(sources) == 1
+    assert sources[0]["source_id"] == expected_source_id
+    assert sources[0]["clause_name"] == "众安个人住院医疗保险条款"
+    assert sources[0]["section_path"] == ["第二章 保险责任", "第一节 一般医疗保险金"]
 
 
 async def test_claim_tools_handle_invalid_uuid_and_missing_policy(

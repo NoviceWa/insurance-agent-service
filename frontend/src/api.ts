@@ -172,25 +172,8 @@ async function fetchWithAuth(path: string, init?: RequestInit): Promise<Response
   });
 }
 
-async function authorizedBusinessRequest<T>(
+async function authorizedRequest<T>(
   path: string,
-  _userId: number,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetchWithAuth(path, init);
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    throw new ApiError(extractErrorMessage(error, '请求失败，请稍后重试'), response.status);
-  }
-  if (response.status === 204) {
-    return undefined as T;
-  }
-  return response.json() as Promise<T>;
-}
-
-async function agentRequest<T>(
-  path: string,
-  _userId: number,
   init?: RequestInit,
 ): Promise<T> {
   const response = await fetchWithAuth(path, init);
@@ -217,33 +200,29 @@ export function listProducts(
 }
 
 export function markPlanItemInsured(
-  userId: number,
   planId: string,
   itemId: string,
 ): Promise<unknown> {
-  return authorizedBusinessRequest<unknown>(
+  return authorizedRequest<unknown>(
     `/insurance-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}/insured`,
-    userId,
     { method: 'PATCH' },
   );
 }
 
-export function getInsurancePlan(userId: number, planId: string): Promise<unknown> {
-  return authorizedBusinessRequest<unknown>(
+export function getInsurancePlan(planId: string): Promise<unknown> {
+  return authorizedRequest<unknown>(
     `/insurance-plans/${encodeURIComponent(planId)}`,
-    userId,
   );
 }
 
 export function listPolicies(status = 'active'): Promise<PolicyListResponse> {
   const params = new URLSearchParams({ status });
-  return authorizedBusinessRequest<PolicyListResponse>(`/policies?${params.toString()}`, 0);
+  return authorizedRequest<PolicyListResponse>(`/policies?${params.toString()}`);
 }
 
 export function getPolicy(policyId: string): Promise<PolicyRecord> {
-  return authorizedBusinessRequest<PolicyRecord>(
+  return authorizedRequest<PolicyRecord>(
     `/policies/${encodeURIComponent(policyId)}`,
-    0,
   );
 }
 
@@ -255,60 +234,55 @@ export function listClaims(options?: {
   if (options?.policyId) params.set('policy_id', options.policyId);
   if (options?.status && options.status !== 'all') params.set('status', options.status);
   const query = params.toString();
-  return authorizedBusinessRequest<ClaimListResponse>(
+  return authorizedRequest<ClaimListResponse>(
     `/claims${query ? `?${query}` : ''}`,
-    0,
   );
 }
 
 export function getClaim(claimId: string): Promise<ClaimRecord> {
-  return authorizedBusinessRequest<ClaimRecord>(
+  return authorizedRequest<ClaimRecord>(
     `/claims/${encodeURIComponent(claimId)}`,
-    0,
   );
 }
 
 export function getClaimGuide(policyId: string): Promise<ClaimGuideResponse> {
-  return authorizedBusinessRequest<ClaimGuideResponse>(
+  return authorizedRequest<ClaimGuideResponse>(
     `/claim-guides/${encodeURIComponent(policyId)}`,
-    0,
   );
 }
 
-export function listChatThreads(userId: number): Promise<ChatThread[]> {
-  return agentRequest<ChatThread[]>('/chat-threads', userId);
+export function listChatThreads(): Promise<ChatThread[]> {
+  return authorizedRequest<ChatThread[]>('/chat-threads');
 }
 
-export function createChatThread(userId: number, title = '保险咨询'): Promise<ChatThread> {
-  return agentRequest<ChatThread>('/chat-threads', userId, {
+export function createChatThread(title = '保险咨询'): Promise<ChatThread> {
+  return authorizedRequest<ChatThread>('/chat-threads', {
     method: 'POST',
     body: JSON.stringify({ title }),
   });
 }
 
-export function getChatHistory(userId: number, threadId: string): Promise<ChatHistory> {
-  return agentRequest<ChatHistory>(`/chat-threads/${threadId}/messages`, userId);
+export function getChatHistory(threadId: string): Promise<ChatHistory> {
+  return authorizedRequest<ChatHistory>(`/chat-threads/${threadId}/messages`);
 }
 
 export function renameChatThread(
-  userId: number,
   threadId: string,
   title: string,
 ): Promise<ChatThread> {
-  return agentRequest<ChatThread>(`/chat-threads/${threadId}`, userId, {
+  return authorizedRequest<ChatThread>(`/chat-threads/${threadId}`, {
     method: 'PATCH',
     body: JSON.stringify({ title }),
   });
 }
 
-export async function deleteChatThread(userId: number, threadId: string): Promise<void> {
-  await agentRequest<void>(`/chat-threads/${threadId}`, userId, {
+export async function deleteChatThread(threadId: string): Promise<void> {
+  await authorizedRequest<void>(`/chat-threads/${threadId}`, {
     method: 'DELETE',
   });
 }
 
 export async function streamChat(
-  _userId: number,
   threadId: string,
   input: { message?: string; decision?: Record<string, unknown> },
   handlers: {

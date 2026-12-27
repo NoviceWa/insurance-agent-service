@@ -29,12 +29,6 @@ class ProductRepository:
         )
         return list(products.all())
 
-    async def query_by_category(
-        self,
-        category: str | None = None,
-    ) -> list[Product]:
-        return await self.find_by_category(category)
-
     async def find_candidates(
         self,
         categories: list[str],

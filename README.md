@@ -60,7 +60,7 @@ flowchart TB
 1. **多 Agent 意图编排与人机协同（Human-in-the-Loop）**
    - 基于 LangGraph 构建「规则寒暄前置过滤 + LLM 结构化意图路由」主图，按意图分发至闲聊、保险推荐、理赔助手三个子 Agent。
    - 推荐方案落库前通过 `interrupt()` 暂停图状态并持久化至 PostgreSQL Checkpointer，前端用户点击「确认保存方案」后通过 `Command(resume=...)` 精确恢复执行。
-   - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片与保单卡片，并按消息 ID 合并持久化至会话历史。
+   - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片、保单卡片与条款原文引用来源（支持句内角标跳转与段落高亮溯源），并按消息 ID 合并持久化至会话历史。
 2. **企业级三层记忆压缩与 Context Engineering**
    - **展示层与推理层解耦**：PostgreSQL Checkpointer 完整保留原始消息历史供前端回溯与审计；推理前通过 `@wrap_model_call` 中间件按 `summarized_count` 游标实时组装上下文并注入历史摘要，绝不篡改原始状态。
    - **历史工具结果折叠**：通过 `model_copy` 自动折叠历史轮次超过 300 字符的 `ToolMessage`（如 RAG 条款原文、产品列表 JSON），保留 `tool_call_id` 合法配对，同时 100% 完整保留当前轮次工具结果。
@@ -72,9 +72,9 @@ flowchart TB
    - **工具层 Error Boundary 与 RAG 降级**：`query_product_clause` 内置 `15s` 超时控制，Milvus 异常时自动回退读取 PostgreSQL 产品基础信息并附带防幻觉约束；其余业务工具将非法 UUID、越权与数据库异常转化为模型可自纠错的结构化提示，且 `save_insurance_plan` 严格保护 `GraphInterrupt` 信号、落库失败明确返回 `saved=False`。
 4. **双 Token 安全认证与 0 秒登出吊销**
    - 密码采用 `pwdlib`（Argon2id）加盐单向哈希存储；认证采用短期 `access_token`（Bearer Header）+ 长期 `refresh_token`（`HttpOnly` Cookie）双令牌机制，前端收到 `401` 自动并发去重刷新并无感重试。
-   - Token 内置唯一 `jti`，退出登录时将未过期的 `access_token` 与 `refresh_token` 写入 Redis 黑名单并将 `TTL` 设为剩余有效期，实现 0 秒立即失效且自动过期清理。
+   - Token 内置唯一 `jti`，刷新令牌执行单次消费轮换（Refresh Token Rotation，旧令牌立即进黑名单防重放），退出登录时将双 Token 按剩余有效期写入 Redis 黑名单实现 0 秒吊销；生产模式（`APP_DEBUG=false`）启动时强制拦截默认弱签名密钥。
 5. **分布式防刷与全链路可观测性**
-   - 基于 **Redis `ZSET` + Lua 原子脚本** 实现分布式滑动窗口限流，保护 `/auth/register`、`/auth/login` 与 `/chat` 接口；Redis 异常时自动优雅降级至单机内存限流。
+   - 基于 **Redis `ZSET` + Lua 原子脚本** 实现分布式滑动窗口限流，保护 `/auth/register`、`/auth/login`、`/auth/refresh` 与 `/chat` 接口；Redis 异常时自动优雅降级至单机内存限流。
    - 自研 `RequestContextMiddleware` 为每次请求生成/透传 `X-Request-ID`，绑定至 `structlog.contextvars`，自动贯穿整条业务日志并输出接口耗时。
 6. **生产级数据库与并发实践**
    - **分组取 Top-N**：`GET /api/v1/products/candidates` 采用 SQL 窗口函数 `ROW_NUMBER() OVER (PARTITION BY category ORDER BY id ASC)` 单条 SQL 完成多险种限额筛选。
@@ -82,7 +82,7 @@ flowchart TB
    - **并发幂等出单**：标记方案项已投保（`PATCH .../insured`）在事务内使用 `SELECT ... FOR UPDATE` 行级悲观锁 + 状态幂等判断，原子完成方案项更新、方案状态机推进（`uninsured → applying → insured`）及保单 JSONB 快照落库。
    - **数据级防越权**：全部私有资源查询（含 SSE 流式对话建流前置校验）均将 `user_id` 写入 SQL `WHERE` 条件，非本人资源统一返回 `404` 防止 IDOR 探测。
 7. **三层自动化测试体系与持续集成（CI）**
-   - 构建 35 条 `pytest` 自动化测试：涵盖纯逻辑单测（`unit`）、基于 `httpx.ASGITransport` 的进程内 HTTP 契约与 P0 回归测试（`api`），以及基于 PostgreSQL `SAVEPOINT` 事务回滚与真实 Redis 7 的零脏数据集成测试（`integration`）。
+   - 构建 38 条 `pytest` 自动化测试：涵盖纯逻辑单测（`unit`）、基于 `httpx.ASGITransport` 的进程内 HTTP 契约与 P0 回归测试（`api`），以及基于 PostgreSQL `SAVEPOINT` 事务回滚与真实 Redis 7 的零脏数据集成测试（`integration`）。
    - 接入 GitHub Actions 流水线，每次推送自动并行执行零外部依赖的后端 `pytest` 套件与前端 TypeScript 生产构建门禁。
 
 ---
@@ -144,7 +144,7 @@ insurance/
 | 模块 | 方法与路径 | 需登录 | 说明 |
 | :--- | :--- | :---: | :--- |
 | **认证** | `POST /auth/register`、`POST /auth/login` | 否 | 注册 / 登录（签发 `access_token` + `HttpOnly` `refresh_token` Cookie，已限流） |
-| **认证** | `POST /auth/refresh`、`POST /auth/logout` | 否 | 无感刷新令牌 / 清除 Cookie 并将双 Token 写入 Redis 黑名单 |
+| **认证** | `POST /auth/refresh`、`POST /auth/logout` | 否 | 单次消费轮换刷新令牌（已限流） / 清除 Cookie 并将双 Token 写入 Redis 黑名单 |
 | **产品** | `GET /products`、`GET /products/candidates`、`GET /products/{product_id}` | 否 | 产品列表、窗口函数分组候选、产品详情 |
 | **试算** | `GET /products/{product_id}/pricing-schema`、`POST /premium/calculate` | 否 | 查询动态表单模板 / 按模板校验并生成报价单 |
 | **保险方案** | `GET/PUT /insurance-plans/current`、`GET /insurance-plans`、`GET /insurance-plans/{plan_id}` | 是 | 方案列表、当前方案查询与保存、按 ID 查详情 |
@@ -182,7 +182,8 @@ insurance/
 | `DEEPSEEK_API_KEY` / `CHAT_MODEL` | 是 | DeepSeek 密钥与对话模型名 |
 | `AGENT_CONTEXT_MAX_TOKENS` / `CHITCHAT_CONTEXT_MAX_TOKENS` | 否 | 业务 Agent 与闲聊场景的上下文 Token 上限与摘要触发高水位（默认 `12000` / `4000`） |
 | `MILVUS_HOST` / `MILVUS_PORT` / `MILVUS_COLLECTION_NAME` | 否 | Milvus 向量库连接与集合名 |
-| `DASHSCOPE_API_KEY` / `EMBEDDING_MODEL` / `MINERU_TOKEN` | 是 | RAG 条款向量化与 PDF 解析配置 |
+| `DASHSCOPE_API_KEY` / `EMBEDDING_MODEL` | 是 | RAG 条款向量化配置 |
+| `MINERU_TOKEN` | 否 | 仅首次离线执行 `scripts/ingest_rag.py` 解析条款 PDF 时需要 |
 
 ### 1. 一键启动基础中间件
 ```bash

@@ -6,14 +6,11 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from langchain_milvus import BM25BuiltInFunction, Milvus
-
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.infra.database import AsyncSessionFactory, close_database, engine
 from app.modules.product.models import Product
 from app.modules.product.repository import ProductRepository
-from app.rag.embeddings import create_embeddings
+from app.rag import create_vector_store
 from app.rag.models import ParentChunk
 from app.rag.pipeline import RAGPipeline
 
@@ -21,24 +18,10 @@ from app.rag.pipeline import RAGPipeline
 logger = get_logger(__name__)
 
 
-def create_vector_store() -> Milvus:
-    embeddings = create_embeddings(dimension=1024)
-    return Milvus(
-        embedding_function=embeddings,
-        collection_name="insurance_collection",
-        builtin_function=BM25BuiltInFunction(
-            analyzer_params={"type": "chinese"}
-        ),
-        vector_field=["dense", "sparse"],
-        connection_args={"uri": settings.rag.milvus_url},
-        auto_id=True,
-    )
-
-
 async def find_all_products() -> list[Product]:
     async with AsyncSessionFactory() as session:
         repository = ProductRepository(session)
-        return await repository.query_by_category()
+        return await repository.find_by_category()
 
 
 async def main() -> None:

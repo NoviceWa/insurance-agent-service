@@ -1,10 +1,12 @@
 from pathlib import Path
 
-from pydantic import Field, computed_field, PostgresDsn
+from pydantic import Field, PostgresDsn, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 以当前文件为基准，找向上2级的父目录，也就是项目的根目录
 APP_ROOT = Path(__file__).resolve().parents[2]
+
+DEFAULT_INSECURE_JWT_SECRET = "dev-insecure-secret-key-please-change-in-prod-32bytes"
 
 
 class EnvSettings(BaseSettings):
@@ -17,12 +19,12 @@ class EnvSettings(BaseSettings):
 
 class RAGSettings(EnvSettings):
     """RAG相关配置"""
-    mineru_token: str = Field(alias="MINERU_TOKEN")
+    mineru_token: str | None = Field(alias="MINERU_TOKEN", default=None)
     milvus_host: str = Field(alias="MILVUS_HOST", default="127.0.0.1")
     milvus_port: int = Field(alias="MILVUS_PORT", default=19530)
     collection_name: str = Field(
         alias="MILVUS_COLLECTION_NAME",
-        default="insurance_clauses",
+        default="insurance_collection",
     )
     dashscope_api_key: str | None = Field(
         alias="DASHSCOPE_API_KEY",
@@ -92,7 +94,7 @@ class DatabaseSettings(EnvSettings):
 class LLMSettings(EnvSettings):
     """模型相关配置"""
     api_key: str = Field(alias="DEEPSEEK_API_KEY")
-    chat_model: str = Field(alias="CHAT_MODEL", default="deepseek-v4-flash")
+    chat_model: str = Field(alias="CHAT_MODEL", default="deepseek-chat")
     agent_context_max_tokens: int = Field(
         alias="AGENT_CONTEXT_MAX_TOKENS",
         default=12000,
@@ -114,7 +116,7 @@ class AuthSettings(EnvSettings):
 
     jwt_secret_key: str = Field(
         alias="JWT_SECRET_KEY",
-        default="dev-insecure-secret-key-please-change-in-prod-32bytes",
+        default=DEFAULT_INSECURE_JWT_SECRET,
     )
     jwt_algorithm: str = Field(alias="JWT_ALGORITHM", default="HS256")
     access_token_expire_minutes: int = Field(
@@ -156,6 +158,14 @@ class Settings(BaseSettings):
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     rag: RAGSettings = Field(default_factory=RAGSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if not self.app.debug and self.auth.jwt_secret_key == DEFAULT_INSECURE_JWT_SECRET:
+            raise ValueError(
+                "生产环境 (APP_DEBUG=false) 禁止使用默认弱 JWT_SECRET_KEY，请在环境变量中配置强随机密钥"
+            )
+        return self
 
 # 项目启动直接初始化
 settings = Settings()

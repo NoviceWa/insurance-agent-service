@@ -8,6 +8,7 @@ from app.core.security import (
     decode_token_payload,
     hash_password,
     is_token_revoked,
+    revoke_token,
     verify_password,
 )
 from app.modules.auth.exceptions import (
@@ -96,6 +97,8 @@ class AuthService:
         if user.status != "active":
             raise InactiveUserError
 
+        # 单次消费轮换（Refresh Token Rotation）：签发新令牌前将旧 refresh_token 加入黑名单防重放
+        await revoke_token(refresh_token, expected_type="refresh")
         return self._build_auth_result(user)
 
     def _build_auth_result(self, user: User) -> tuple[AuthResponse, str]:

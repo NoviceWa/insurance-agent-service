@@ -182,9 +182,10 @@ async def save_insurance_plan(
 async def query_product_clause(
     query: str,
     product_id: int,
+    runtime: ToolRuntime[InsuranceAgentContext],
     k: int = 3,
 ) -> str:
-    """查询指定保险产品的条款内容。
+    """查询指定保险产品的条款内容，并将命中的条款原文溯源推送至前端。
 
     Args:
         query: 需要从保险条款中查询的问题。
@@ -216,10 +217,32 @@ async def query_product_clause(
     if not chunks:
         return "没有查询到相关保险条款。"
 
-    return "\n\n".join(
-        f"章节：{' > '.join(chunk.section_path)}\n"
-        f"内容：{chunk.content}"
+    clause_sources = [
+        {
+            "source_id": f"SRC_{str(chunk.id).replace('-', '')[:8]}",
+            "product_id": chunk.product_id,
+            "clause_name": chunk.clause_name,
+            "section_path": list(chunk.section_path or []),
+            "content": chunk.content,
+        }
         for chunk in chunks
+    ]
+    try:
+        runtime.stream_writer(
+            {
+                "type": "additional_info",
+                "data": {"clause_sources": clause_sources},
+            }
+        )
+    except Exception:
+        logger.warning("条款检索成功，但推送条款溯源卡片失败", product_id=product_id, exc_info=True)
+
+    return "\n\n".join(
+        f"来源编号：{src['source_id']}\n"
+        f"条款名称：{src['clause_name']}\n"
+        f"章节：{' > '.join(src['section_path'])}\n"
+        f"内容：{src['content']}"
+        for src in clause_sources
     )
 
 @tool

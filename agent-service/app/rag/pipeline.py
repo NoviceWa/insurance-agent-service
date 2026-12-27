@@ -33,11 +33,14 @@ class RAGPipeline:
     def __init__(self, vector_store: Milvus) -> None:
         self._vector_store = vector_store
 
-        # 1.初始化文档解析工具
+        # 1.初始化文档解析工具（仅离线入库时需要 MINERU_TOKEN）
+        if not settings.rag.mineru_token:
+            raise RuntimeError("未配置 MINERU_TOKEN，离线解析保险条款 PDF 前请在 .env 中配置")
         self._mineru = MinerU(settings.rag.mineru_token)
 
         self._model = init_chat_model(
-            settings.llm.chat_model,
+            model=settings.llm.chat_model,
+            model_provider="deepseek",
             api_key=settings.llm.api_key,
             extra_body={"thinking": {"type": "disabled"}},
             max_tokens=10000,

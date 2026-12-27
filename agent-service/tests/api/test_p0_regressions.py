@@ -77,8 +77,35 @@ async def test_chat_sse_merges_multiple_additional_info_cards_without_overwrite(
             },
         },
         {
+            "method": "custom",
+            "params": {
+                "data": {
+                    "type": "additional_info",
+                    "data": {
+                        "clause_sources": [
+                            {"source_id": "SRC_11111111", "clause_name": "条款A", "content": "免赔额1万"}
+                        ]
+                    },
+                }
+            },
+        },
+        {
+            "method": "custom",
+            "params": {
+                "data": {
+                    "type": "additional_info",
+                    "data": {
+                        "clause_sources": [
+                            {"source_id": "SRC_11111111", "clause_name": "条款A", "content": "重复项自动去重"},
+                            {"source_id": "SRC_22222222", "clause_name": "条款B", "content": "等待期30天"},
+                        ]
+                    },
+                }
+            },
+        },
+        {
             "method": "messages",
-            "params": {"data": [{"delta": {"text": "已为您查到保单并生成方案"}}]},
+            "params": {"data": [{"delta": {"text": "已为您查到保单并生成方案 [SRC_11111111] [SRC_22222222]"}}]},
         },
     ]
     fake_agent = SimpleNamespace(
@@ -108,11 +135,12 @@ async def test_chat_sse_merges_multiple_additional_info_cards_without_overwrite(
     assert "event: interrupt" in res.text
     assert "event: done" in res.text
 
-    # P0 回归核心断言：两次推送的 policies 与 plan_items 必须合并保存，不能后一次覆盖前一次
+    # P0 回归核心断言：多次推送的 policies、plan_items 以及多产品对比时的多批 clause_sources 必须全部合并去重保存
     fake_agent.aupdate_state.assert_awaited_once()
     _, state_payload = fake_agent.aupdate_state.await_args.args
     merged = state_payload["additional_info"]["ai_msg_001"]
     assert "policies" in merged and "plan_items" in merged
+    assert [s["source_id"] for s in merged["clause_sources"]] == ["SRC_11111111", "SRC_22222222"]
 
 
 async def test_chat_resume_uses_command_and_blocks_idor_thread_with_404(

@@ -107,6 +107,45 @@ async def test_login_sets_httponly_cookie_and_logout_revokes_dual_tokens(
     assert revoked_keys[0] != revoked_keys[1]
 
 
+async def test_refresh_rotates_token_and_revokes_consumed_refresh_jti(
+    api_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.security import create_refresh_token, decode_token_payload
+
+    monkeypatch.setattr(rl_mod.redis_client, "eval", AsyncMock(return_value=1))
+    monkeypatch.setattr(security_mod.redis_client, "exists", AsyncMock(return_value=0))
+    mock_redis_set = AsyncMock()
+    monkeypatch.setattr(security_mod.redis_client, "set", mock_redis_set)
+
+    fake_user = SimpleNamespace(
+        id=7,
+        username="alice",
+        email="alice@example.com",
+        display_name="Alice",
+        status="active",
+    )
+    auth_service = AuthService(session=SimpleNamespace(begin=_DummyBeginCtx))
+    auth_service.repository = SimpleNamespace(find_by_id=AsyncMock(return_value=fake_user))
+    app.dependency_overrides[get_auth_service] = lambda: auth_service
+
+    old_refresh = create_refresh_token(7)
+    old_jti = decode_token_payload(old_refresh, expected_type="refresh")["jti"]
+
+    res = await api_client.post(
+        "/api/v1/auth/refresh",
+        headers={"Cookie": f"refresh_token={old_refresh}"},
+    )
+    assert res.status_code == 200
+    assert res.json()["access_token"]
+    new_refresh = res.cookies.get("refresh_token")
+    assert new_refresh and new_refresh != old_refresh
+
+    # 旧 refresh_token 使用一次后必须立即被写入黑名单，防止 Cookie 泄漏后被无限次重放
+    mock_redis_set.assert_awaited_once()
+    assert mock_redis_set.await_args.args[0] == f"jwt:blacklist:{old_jti}"
+
+
 async def test_route_rate_limit_degrades_to_memory_and_returns_429_envelope(
     api_client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

@@ -81,7 +81,11 @@ async def login(
     return auth_response
 
 
-@router.post("/refresh", response_model=AuthResponse)
+@router.post(
+    "/refresh",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("auth_refresh", max_requests=20, window_seconds=60))],
+)
 async def refresh(
     request: Request,
     response: Response,
