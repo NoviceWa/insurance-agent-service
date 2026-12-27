@@ -83,7 +83,7 @@ class ClaimService:
         policy_id: UUID | None = None,
         status: str | None = None,
     ) -> list[Claim]:
-        """10.1 查询当前用户的理赔记录列表"""
+        """查询当前用户的理赔记录列表"""
         return await self.repository.list_by_user(
             user_id=user_id,
             policy_id=policy_id,
@@ -95,7 +95,7 @@ class ClaimService:
         user_id: int,
         claim_id: UUID,
     ) -> Claim:
-        """10.2 按 ID 查询理赔详情，不存在或非本人时抛出 404"""
+        """按 ID 查询理赔详情，不存在或非本人时抛出 404"""
         claim = await self.repository.find_owned(claim_id, user_id)
         if claim is None:
             raise ClaimNotFoundError
@@ -106,7 +106,7 @@ class ClaimService:
         user_id: int,
         policy_id: UUID,
     ) -> ClaimGuideResponse:
-        """10.4 根据保单 ID 生成对应险种的理赔指引"""
+        """根据保单 ID 生成对应险种的理赔指引"""
         # 复用 PolicyService：自动校验保单存在且归属当前用户，否则抛出 404 POLICY_NOT_FOUND
         policy = await self.policy_service.get_policy(user_id, policy_id)
 
@@ -134,7 +134,7 @@ class ClaimService:
 
     @staticmethod
     def get_application_form_path() -> Path:
-        """10.3 获取理赔申请表 PDF 路径，文件不存在时抛出 404"""
+        """获取理赔申请表 PDF 路径，文件不存在时抛出 404"""
         if not APPLICATION_FORM_PATH.is_file():
             raise ApplicationFormNotFoundError
         return APPLICATION_FORM_PATH

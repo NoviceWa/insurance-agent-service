@@ -27,7 +27,7 @@ async def list_insurance_plans(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: InsurancePlanService = Depends(get_insurance_plan_service),
 ):
-    """8.1 查询保险方案列表"""
+    """查询保险方案列表"""
     plans = await service.list_plans(user_id)
     return {"items": plans}
 
@@ -37,7 +37,7 @@ async def get_current_insurance_plan(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: InsurancePlanService = Depends(get_insurance_plan_service),
 ):
-    """8.2 查询当前保险方案"""
+    """查询当前保险方案"""
     return await service.get_current_plan(user_id)
 
 
@@ -47,7 +47,7 @@ async def save_current_insurance_plan(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: InsurancePlanService = Depends(get_insurance_plan_service),
 ):
-    """8.3 保存当前保险方案"""
+    """保存当前保险方案"""
     return await service.save_current_plan(user_id, data)
 
 
@@ -57,7 +57,7 @@ async def get_insurance_plan(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: InsurancePlanService = Depends(get_insurance_plan_service),
 ):
-    """8.4 按 ID 查询保险方案"""
+    """按 ID 查询保险方案"""
     return await service.get_plan(user_id, plan_id)
 
 
@@ -71,5 +71,5 @@ async def mark_plan_item_insured(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: InsurancePlanService = Depends(get_insurance_plan_service),
 ):
-    """8.5 标记方案项已投保"""
+    """标记方案项已投保"""
     return await service.mark_item_insured(user_id, plan_id, item_id)

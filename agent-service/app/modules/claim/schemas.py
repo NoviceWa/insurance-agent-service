@@ -15,7 +15,7 @@ class ClaimPolicySummary(BaseModel):
 
 
 class ClaimResponse(BaseModel):
-    """理赔详情响应（10.1 列表项与 10.2 详情共用）"""
+    """理赔详情响应（列表项与单条详情共用）"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,7 +34,7 @@ class ClaimResponse(BaseModel):
 
 
 class ClaimListResponse(BaseModel):
-    """理赔记录列表响应（10.1 返回 {"items": [...]}）"""
+    """理赔记录列表响应"""
 
     items: list[ClaimResponse]
 
@@ -55,7 +55,7 @@ class ClaimGuideMaterial(BaseModel):
 
 
 class ClaimGuideResponse(BaseModel):
-    """10.4 理赔指引响应"""
+    """理赔指引响应"""
 
     policy_id: UUID
     product_id: int

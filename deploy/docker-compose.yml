@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16
-    container_name: hm-postgres
+    container_name: anxinbao-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-insurance}
       POSTGRES_USER: ${POSTGRES_USER:-insurance}
@@ -22,7 +22,7 @@ services:
 
   etcd:
     image: quay.io/coreos/etcd:v3.5.13
-    container_name: hm-etcd
+    container_name: anxinbao-etcd
     environment:
       - ETCD_AUTO_COMPACTION_MODE=revision
       - ETCD_AUTO_COMPACTION_RETENTION=1000
@@ -42,7 +42,7 @@ services:
 
   minio:
     image: minio/minio:RELEASE.2024-04-18T19-09-19Z
-    container_name: hm-minio
+    container_name: anxinbao-minio
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin2026}
@@ -63,7 +63,7 @@ services:
 
   milvus:
     image: milvusdb/milvus:v3.0.0
-    container_name: hm-milvus
+    container_name: anxinbao-milvus
     depends_on:
       etcd:
         condition: service_healthy
@@ -106,7 +106,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: hm-redis
+    container_name: anxinbao-redis
     command: >
       redis-server
       --appendonly yes

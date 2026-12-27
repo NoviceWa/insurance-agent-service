@@ -17,7 +17,7 @@ class PolicyProductSummary(BaseModel):
 
 
 class PolicyResponse(BaseModel):
-    """保单详情响应（9.1 列表项与 9.2 详情共用）"""
+    """保单详情响应（列表项与单条详情共用）"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -47,6 +47,6 @@ class PolicyResponse(BaseModel):
 
 
 class PolicyListResponse(BaseModel):
-    """保单列表响应（9.1 返回 {"items": [...]}）"""
+    """保单列表响应"""
 
     items: list[PolicyResponse]

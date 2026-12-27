@@ -87,12 +87,12 @@ export function ApplicationPage({ session, onBack, onSessionExpired }: Applicati
               showIcon
               type="success"
               message="投保成功"
-              description="保单状态已更新为投保成功，后续可以在理赔演示中查询到这份保单。"
+              description="保单状态已更新为投保成功，可在「我的保单与理赔」中查看保单详情与理赔指引。"
             />
           ) : (
             <div className="application-step-body">
               <h2>{APPLICATION_STEPS[currentStep].title}</h2>
-              <p>演示版本暂不填写本步骤内容，点击按钮直接进入下一步。</p>
+              <p>当前沙箱环境已预填投保要素，点击下一步继续完成投保确认。</p>
               {!planId || !itemId ? (
                 <Alert
                   showIcon

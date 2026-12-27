@@ -30,7 +30,7 @@ async def list_claims(
     status: str | None = Query(default=None, description="按理赔状态过滤"),
     service: ClaimService = Depends(get_claim_service),
 ):
-    """10.1 查询理赔记录列表"""
+    """查询理赔记录列表"""
     claims = await service.list_claims(
         user_id=user_id,
         policy_id=policy_id,
@@ -45,13 +45,13 @@ async def get_claim(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: ClaimService = Depends(get_claim_service),
 ):
-    """10.2 查询理赔详情"""
+    """查询理赔详情"""
     return await service.get_claim(user_id, claim_id)
 
 
 @router.get("/claim-guides/application-form")
 async def download_application_form():
-    """10.3 下载理赔申请表 PDF（免登录，静态路由必须写在 /{policy_id} 前面）"""
+    """下载理赔申请表 PDF（免登录，静态路由须置于 /{policy_id} 之前）"""
     form_path = ClaimService.get_application_form_path()
     return FileResponse(
         path=form_path,
@@ -66,5 +66,5 @@ async def get_claim_guide(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: ClaimService = Depends(get_claim_service),
 ):
-    """10.4 查询理赔指引"""
+    """查询理赔指引"""
     return await service.get_claim_guide(user_id, policy_id)

@@ -522,7 +522,7 @@ export function PoliciesDrawer({
         ) : null}
       </Modal>
 
-      {/* 理赔指引弹窗 (10.4 + 10.3 PDF 下载) */}
+      {/* 理赔指引弹窗（含理赔申请表 PDF 下载） */}
       <Modal
         open={claimGuide !== null}
         title={claimGuide ? `理赔指引 · ${claimGuide.product_name}` : '理赔指引'}

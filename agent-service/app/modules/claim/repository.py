@@ -17,7 +17,7 @@ class ClaimRepository:
         policy_id: UUID | None = None,
         status: str | None = None,
     ) -> list[Claim]:
-        """10.1 按用户、保单 ID、理赔状态查询理赔记录列表"""
+        """按用户、保单 ID、理赔状态查询理赔记录列表"""
         conditions = [Claim.user_id == user_id]
         if policy_id is not None:
             conditions.append(Claim.policy_id == policy_id)
@@ -37,7 +37,7 @@ class ClaimRepository:
         claim_id: UUID,
         user_id: int,
     ) -> Claim | None:
-        """10.2 按理赔 ID 与归属用户查询理赔详情"""
+        """按理赔 ID 与归属用户查询理赔详情"""
         return await self.session.scalar(
             select(Claim)
             .where(

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class PricingSchemaResponse(BaseModel):
-    """6.4 查询产品保费试算模板响应"""
+    """查询产品保费试算模板响应"""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -22,7 +22,7 @@ class PricingSchemaResponse(BaseModel):
 
 
 class PremiumCalculateRequest(BaseModel):
-    """7.1 保费试算请求"""
+    """保费试算请求"""
 
     product_id: int | None = None
     scenario: str = "premium_by_coverage"
@@ -39,7 +39,7 @@ class PremiumBreakdownItem(BaseModel):
 
 
 class PremiumCalculateResponse(BaseModel):
-    """7.1 保费试算报价单响应"""
+    """保费试算报价单响应"""
 
     quote_id: UUID
     product_id: int

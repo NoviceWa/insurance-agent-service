@@ -76,7 +76,7 @@ class InsurancePlanRepository:
         return plan
 
     async def list_by_user(self, user_id: int) -> list[InsurancePlan]:
-        """8.1 查询当前用户的全部保险方案（按更新时间倒序）"""
+        """查询当前用户的全部保险方案（按更新时间倒序）"""
         result = await self.session.scalars(
             select(InsurancePlan)
             .where(InsurancePlan.user_id == user_id)
@@ -86,7 +86,7 @@ class InsurancePlanRepository:
         return list(result.all())
 
     async def find_current_by_user(self, user_id: int) -> InsurancePlan | None:
-        """8.2 查询当前用户最近使用且尚未全部投保的方案"""
+        """查询当前用户最近使用且尚未全部投保的方案"""
         return await self.session.scalar(
             select(InsurancePlan)
             .where(
@@ -105,7 +105,7 @@ class InsurancePlanRepository:
         *,
         for_update: bool = False,
     ) -> InsurancePlan | None:
-        """8.4 / 8.5 按方案 ID 与归属用户查询方案详情；写操作可开启行级悲观锁"""
+        """按方案 ID 与归属用户查询方案详情；写操作可开启行级悲观锁"""
         stmt = (
             select(InsurancePlan)
             .where(
@@ -123,7 +123,7 @@ class InsurancePlanRepository:
         user_id: int,
         data: InsurancePlanUpsert,
     ) -> InsurancePlan:
-        """8.3 创建或更新当前用户的保险方案及方案项"""
+        """创建或更新当前用户的保险方案及方案项"""
         annual_premium_budget = self._calc_annual_budget(data.items)
         plan = await self.find_current_by_user(user_id)
 
@@ -163,7 +163,7 @@ class InsurancePlanRepository:
         return plan
 
     async def add_policy(self, policy: Policy) -> Policy:
-        """8.5 同步写入教学保单"""
+        """同步写入承保保单记录"""
         self.session.add(policy)
         await self.session.flush()
         return policy

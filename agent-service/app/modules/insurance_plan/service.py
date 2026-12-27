@@ -40,11 +40,11 @@ class InsurancePlanService:
             raise
 
     async def list_plans(self, user_id: int) -> list[InsurancePlan]:
-        """8.1 查询当前用户的全部保险方案"""
+        """查询当前用户的全部保险方案"""
         return await self.repository.list_by_user(user_id)
 
     async def get_current_plan(self, user_id: int) -> InsurancePlan:
-        """8.2 查询当前未全部投保的保险方案"""
+        """查询当前未全部投保的保险方案"""
         plan = await self.repository.find_current_by_user(user_id)
         if plan is None:
             raise InsurancePlanNotFoundError
@@ -55,7 +55,7 @@ class InsurancePlanService:
         user_id: int,
         data: InsurancePlanUpsert,
     ) -> InsurancePlan:
-        """8.3 创建或更新当前用户的保险方案"""
+        """创建或更新当前用户的保险方案"""
         async with self.session.begin():
             plan = await self.repository.upsert_current(user_id, data)
             plan_id = plan.id
@@ -67,7 +67,7 @@ class InsurancePlanService:
         return refreshed
 
     async def get_plan(self, user_id: int, plan_id: UUID) -> InsurancePlan:
-        """8.4 按 ID 查询保险方案详情"""
+        """按 ID 查询保险方案详情"""
         plan = await self.repository.find_owned(plan_id, user_id)
         if plan is None:
             raise InsurancePlanNotFoundError
@@ -79,7 +79,7 @@ class InsurancePlanService:
         plan_id: UUID,
         item_id: UUID,
     ) -> InsurancePlan:
-        """8.5 标记方案项已投保、重算方案状态并同步生成教学保单"""
+        """标记方案项已投保、重算方案状态并同步生成沙箱保单"""
         async with self.session.begin():
             plan = await self.repository.find_owned(plan_id, user_id, for_update=True)
             if plan is None:
@@ -114,13 +114,13 @@ class InsurancePlanService:
         plan: InsurancePlan,
         item: InsurancePlanItem,
     ) -> Policy:
-        """根据已投保的方案项构造教学演示保单"""
+        """根据已投保的方案项构造沙箱承保保单"""
         now = datetime.now(timezone.utc)
         suffix = secrets.token_hex(4).upper()
         date_str = now.strftime("%Y%m%d")
 
         profile = plan.insured_profile or {}
-        insured_name = str(profile.get("name") or profile.get("insured_name") or "投保演示用户")
+        insured_name = str(profile.get("name") or profile.get("insured_name") or "默认被保人")
         product = item.product
         premium = item.annual_premium_budget or (
             product.min_premium if product and product.min_premium is not None else Decimal("1000.00")

@@ -17,7 +17,7 @@ class PolicyService:
         user_id: int,
         status: str = "active",
     ) -> list[Policy]:
-        """9.1 查询当前用户的保单列表"""
+        """查询当前用户的保单列表"""
         return await self.repository.list_by_user(user_id, status=status)
 
     async def get_policy(
@@ -25,7 +25,7 @@ class PolicyService:
         user_id: int,
         policy_id: UUID,
     ) -> Policy:
-        """9.2 按 ID 查询当前用户的保单详情，不存在或非本人时抛出 404"""
+        """按 ID 查询当前用户的保单详情，不存在或非本人时抛出 404"""
         policy = await self.repository.find_owned(policy_id, user_id)
         if policy is None:
             raise PolicyNotFoundError

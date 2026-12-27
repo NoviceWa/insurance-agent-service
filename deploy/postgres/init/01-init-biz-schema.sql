@@ -209,7 +209,7 @@ VALUES (
     'demo',
     'demo@example.com',
     '$2a$12$demo.password.hash.placeholder',
-    '演示用户',
+    '测试用户',
     'active'
 )
 ON CONFLICT (id) DO NOTHING;
@@ -702,7 +702,7 @@ COMMENT ON COLUMN product_pricing_bindings.external_product_code IS '保险公�
 COMMENT ON COLUMN product_pricing_bindings.api_code IS '保险公司接口编码';
 COMMENT ON COLUMN product_pricing_bindings.field_mapping IS '内部字段到外部字段的映射';
 COMMENT ON COLUMN product_pricing_bindings.response_mapping IS '外部响应到统一响应的映射';
-COMMENT ON COLUMN product_pricing_bindings.mock_config IS '教学 Mock 试算配置';
+COMMENT ON COLUMN product_pricing_bindings.mock_config IS '沙箱 Mock 试算配置';
 COMMENT ON COLUMN product_pricing_bindings.status IS '绑定状态';
 COMMENT ON COLUMN product_pricing_bindings.created_at IS '创建时间';
 COMMENT ON COLUMN product_pricing_bindings.updated_at IS '最后更新时间';
@@ -762,7 +762,7 @@ COMMENT ON COLUMN insurance_plan_items.status IS '方案项投保状态';
 COMMENT ON COLUMN insurance_plan_items.created_at IS '创建时间';
 COMMENT ON COLUMN insurance_plan_items.updated_at IS '最后更新时间';
 
-COMMENT ON TABLE policies IS '用户已承保的教学保单';
+COMMENT ON TABLE policies IS '用户已承保的保单记录';
 COMMENT ON COLUMN policies.id IS '保单主键';
 COMMENT ON COLUMN policies.user_id IS '保单所属用户';
 COMMENT ON COLUMN policies.product_id IS '承保产品';
@@ -806,17 +806,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_policies_application_no
     ON policies(application_no)
     WHERE application_no IS NOT NULL;
 
-COMMENT ON COLUMN policies.application_no IS '投保单号，教学演示中用于串联投保流程';
+COMMENT ON COLUMN policies.application_no IS '投保单号，用于关联投保与承保流程';
 COMMENT ON COLUMN policies.holder_name IS '投保人姓名';
 COMMENT ON COLUMN policies.insured_name IS '被保人姓名';
 COMMENT ON COLUMN policies.insured_id_no_masked IS '被保人证件号脱敏展示';
 COMMENT ON COLUMN policies.insured_phone IS '被保人联系电话';
-COMMENT ON COLUMN policies.coverage_amount IS '本保单教学演示保额';
-COMMENT ON COLUMN policies.premium_amount IS '本保单教学演示保费';
+COMMENT ON COLUMN policies.coverage_amount IS '保单基本保额';
+COMMENT ON COLUMN policies.premium_amount IS '保单年缴保费';
 COMMENT ON COLUMN policies.payment_frequency IS '缴费频率，例如 annual';
 COMMENT ON COLUMN policies.beneficiary IS '受益人信息快照';
 COMMENT ON COLUMN policies.policy_snapshot IS '投保当时产品、方案、推荐理由等信息快照';
-COMMENT ON COLUMN policies.coverage_snapshot IS '理赔演示使用的保障责任摘要快照';
+COMMENT ON COLUMN policies.coverage_snapshot IS '承保时保障责任摘要快照';
 COMMENT ON COLUMN policies.paid_at IS '支付完成时间';
 COMMENT ON COLUMN policies.issued_at IS '承保出单时间';
 

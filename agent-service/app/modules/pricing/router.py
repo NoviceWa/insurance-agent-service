@@ -27,7 +27,7 @@ async def get_product_pricing_schema(
     scenario: str = Query(default="premium_by_coverage"),
     service: PricingService = Depends(get_pricing_service),
 ):
-    """6.4 查询产品保费试算模板"""
+    """查询产品保费试算模板"""
     return await service.get_pricing_schema(product_id, scenario=scenario)
 
 
@@ -39,5 +39,5 @@ async def calculate_premium(
     data: PremiumCalculateRequest,
     service: PricingService = Depends(get_pricing_service),
 ):
-    """7.1 mock 保费试算"""
+    """执行保费试算并生成报价单"""
     return await service.calculate_premium(data)

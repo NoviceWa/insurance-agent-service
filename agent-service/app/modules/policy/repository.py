@@ -16,7 +16,7 @@ class PolicyRepository:
         user_id: int,
         status: str | None = "active",
     ) -> list[Policy]:
-        """9.1 按用户和保单状态查询保单列表（status='all' 或 None 时查全部）"""
+        """按用户和保单状态查询保单列表（status='all' 或 None 时查全部）"""
         conditions = [Policy.user_id == user_id]
         if status and status != "all":
             conditions.append(Policy.status == status)
@@ -34,7 +34,7 @@ class PolicyRepository:
         policy_id: UUID,
         user_id: int,
     ) -> Policy | None:
-        """9.2 按保单 ID 与归属用户查询单张保单详情"""
+        """按保单 ID 与归属用户查询单张保单详情"""
         return await self.session.scalar(
             select(Policy)
             .where(

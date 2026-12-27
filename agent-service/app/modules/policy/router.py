@@ -24,7 +24,7 @@ async def list_policies(
     status: str = Query(default="active", description="保单状态，传 all 查询全部"),
     service: PolicyService = Depends(get_policy_service),
 ):
-    """9.1 查询保单列表"""
+    """查询保单列表"""
     policies = await service.list_policies(user_id, status=status)
     return {"items": policies}
 
@@ -35,5 +35,5 @@ async def get_policy(
     user_id: Annotated[int, Depends(get_current_user_id)],
     service: PolicyService = Depends(get_policy_service),
 ):
-    """9.2 查询保单详情"""
+    """查询保单详情"""
     return await service.get_policy(user_id, policy_id)

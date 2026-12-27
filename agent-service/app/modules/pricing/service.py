@@ -35,7 +35,7 @@ class PricingService:
         product_id: int,
         scenario: str = "premium_by_coverage",
     ) -> ProductPricingSchema:
-        """6.4 查询产品当前生效的保费试算模板"""
+        """查询产品当前生效的保费试算模板"""
         schema_row = await self.repository.find_active_schema(
             product_id=product_id,
             scenario=scenario,
@@ -48,7 +48,7 @@ class PricingService:
         self,
         data: PremiumCalculateRequest,
     ) -> PremiumCalculateResponse:
-        """7.1 按模板校验参数、执行 mock 算价并保存报价单"""
+        """按模板校验参数、执行沙箱算价并保存报价单"""
         # 1. 基础校验：必须传 product_id
         if data.product_id is None:
             err = InvalidPricingParamsError()
@@ -98,7 +98,7 @@ class PricingService:
                 source={"adapter": adapter_name, "mode": "mock"},
             )
         ]
-        warnings = ["当前保费为教学演示模拟试算结果，实际保费以保险公司核保出单为准。"]
+        warnings = ["当前保费为沙箱试算参考值，实际承保保费以保险公司核保出单为准。"]
 
         # 5. 将报价单落库到 premium_quotes，生成 quote_id
         result_snapshot = {
@@ -176,7 +176,7 @@ class PricingService:
         plan_code: str,
         answers: dict[str, Any],
     ) -> Decimal:
-        """按年龄、社保、保额、计划档位计算教学模拟年缴保费"""
+        """按年龄、社保、保额、计划档位计算沙箱年缴保费"""
         factor = Decimal("1.0")
 
         # 1. 年龄系数

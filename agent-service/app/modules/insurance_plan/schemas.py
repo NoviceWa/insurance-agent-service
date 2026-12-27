@@ -73,7 +73,7 @@ class InsurancePlanItemResponse(BaseModel):
 
 
 class InsurancePlanResponse(BaseModel):
-    """保险方案详情响应（8.2 / 8.3 / 8.4 / 8.5 共用）"""
+    """保险方案详情响应"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -92,6 +92,6 @@ class InsurancePlanResponse(BaseModel):
 
 
 class InsurancePlanListResponse(BaseModel):
-    """保险方案列表响应（8.1 返回 {"items": [...]}）"""
+    """保险方案列表响应"""
 
     items: list[InsurancePlanResponse]
