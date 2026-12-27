@@ -806,6 +806,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_policies_application_no
     ON policies(application_no)
     WHERE application_no IS NOT NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS uk_policies_user_product_active
+    ON policies(user_id, product_id)
+    WHERE status = 'active';
+
 COMMENT ON COLUMN policies.application_no IS '投保单号，用于关联投保与承保流程';
 COMMENT ON COLUMN policies.holder_name IS '投保人姓名';
 COMMENT ON COLUMN policies.insured_name IS '被保人姓名';

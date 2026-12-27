@@ -60,7 +60,7 @@ flowchart TB
 1. **多 Agent 意图编排与人机协同（Human-in-the-Loop）**
    - 基于 LangGraph 构建「规则寒暄前置过滤 + LLM 结构化意图路由」主图，按意图分发至闲聊、保险推荐、理赔助手三个子 Agent。
    - 推荐方案落库前通过 `interrupt()` 暂停图状态并持久化至 PostgreSQL Checkpointer，前端用户点击「确认保存方案」后通过 `Command(resume=...)` 精确恢复执行。
-   - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片、保单卡片与条款原文引用来源（支持句内角标跳转与段落高亮溯源），并按消息 ID 合并持久化至会话历史。
+   - 依托自定义事件流（`runtime.stream_writer`）实时向前端 SSE 推送推荐方案卡片、保单卡片与条款原文引用来源（支持句内角标跳转与侧栏原文溯源），并按消息 ID 合并持久化至会话历史。
 2. **企业级三层记忆压缩与 Context Engineering**
    - **展示层与推理层解耦**：PostgreSQL Checkpointer 完整保留原始消息历史供前端回溯与审计；推理前通过 `@wrap_model_call` 中间件按 `summarized_count` 游标实时组装上下文并注入历史摘要，绝不篡改原始状态。
    - **历史工具结果折叠**：通过 `model_copy` 自动折叠历史轮次超过 300 字符的 `ToolMessage`（如 RAG 条款原文、产品列表 JSON），保留 `tool_call_id` 合法配对，同时 100% 完整保留当前轮次工具结果。
@@ -79,10 +79,10 @@ flowchart TB
 6. **生产级数据库与并发实践**
    - **分组取 Top-N**：`GET /api/v1/products/candidates` 采用 SQL 窗口函数 `ROW_NUMBER() OVER (PARTITION BY category ORDER BY id ASC)` 单条 SQL 完成多险种限额筛选。
    - **消除异步 N+1 查询**：所有多表嵌套查询统一通过 `selectinload` 链式预加载关联的方案项、产品与保单。
-   - **并发幂等出单**：标记方案项已投保（`PATCH .../insured`）在事务内使用 `SELECT ... FOR UPDATE` 行级悲观锁 + 状态幂等判断，原子完成方案项更新、方案状态机推进（`uninsured → applying → insured`）及保单 JSONB 快照落库。
+   - **并发幂等出单**：标记方案项已投保（`PATCH .../insured`）在事务内使用 `SELECT ... FOR UPDATE` 行级悲观锁 + 状态幂等判断，并配合 PostgreSQL 部分唯一索引 `uk_policies_user_product_active`（`WHERE status = 'active'`）与 `SAVEPOINT` 保护，原子完成方案项更新、方案状态机推进（`uninsured → applying → insured`）及保单 JSONB 快照落库，彻底杜绝跨方案重复出单。
    - **数据级防越权**：全部私有资源查询（含 SSE 流式对话建流前置校验）均将 `user_id` 写入 SQL `WHERE` 条件，非本人资源统一返回 `404` 防止 IDOR 探测。
 7. **三层自动化测试体系与持续集成（CI）**
-   - 构建 38 条 `pytest` 自动化测试：涵盖纯逻辑单测（`unit`）、基于 `httpx.ASGITransport` 的进程内 HTTP 契约与 P0 回归测试（`api`），以及基于 PostgreSQL `SAVEPOINT` 事务回滚与真实 Redis 7 的零脏数据集成测试（`integration`）。
+   - 构建 40 条 `pytest` 自动化测试：涵盖纯逻辑单测（`unit`）、基于 `httpx.ASGITransport` 的进程内 HTTP 契约与 P0 回归测试（`api`），以及基于 PostgreSQL `SAVEPOINT` 事务回滚与真实 Redis 7 的零脏数据集成测试（`integration`）。
    - 接入 GitHub Actions 流水线，每次推送自动并行执行零外部依赖的后端 `pytest` 套件与前端 TypeScript 生产构建门禁。
 
 ---

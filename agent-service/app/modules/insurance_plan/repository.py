@@ -42,37 +42,66 @@ class InsurancePlanRepository:
         ]
         return sum(item_budgets, Decimal("0")) if item_budgets else None
 
+    @staticmethod
+    def _calc_plan_status(items: list[InsurancePlanItem]) -> str:
+        if items and all(item.status == "insured" for item in items):
+            return "insured"
+        if any(item.status == "insured" for item in items):
+            return "applying"
+        return "uninsured"
+
+    async def find_active_policy_product_ids(
+        self,
+        user_id: int,
+        product_ids: list[int],
+    ) -> set[int]:
+        """查询当前用户已有生效中保单的产品 ID 集合"""
+        if not product_ids:
+            return set()
+        result = await self.session.scalars(
+            select(Policy.product_id).where(
+                Policy.user_id == user_id,
+                Policy.status == "active",
+                Policy.product_id.in_(product_ids),
+            )
+        )
+        return set(result.all())
+
     async def create(
         self,
         user_id: int,
         data: InsurancePlanCreate,
     ) -> InsurancePlan:
-        # 1.计算方案年缴总预算
+        # 1.计算方案年缴总预算，并查询用户已生效保单以自动同步方案项投保状态
         annual_premium_budget = self._calc_annual_budget(data.items)
+        active_product_ids = await self.find_active_policy_product_ids(
+            user_id,
+            [item.product_id for item in data.items],
+        )
 
-        # 2.保存保险方案
+        plan_items = [
+            InsurancePlanItem(
+                product_id=item.product_id,
+                priority=item.priority,
+                recommendation_reason=item.recommendation_reason,
+                annual_premium_budget=item.annual_premium_budget,
+                status="insured" if item.product_id in active_product_ids else "uninsured",
+            )
+            for item in data.items
+        ]
+
+        # 2.保存保险方案与方案项（已持有生效保单的产品自动标记 insured，避免重复投保）
         plan = InsurancePlan(
             user_id=user_id,
             plan_name=data.plan_name,
             summary=data.summary,
             insured_profile=data.insured_profile,
             annual_premium_budget=annual_premium_budget,
+            status=self._calc_plan_status(plan_items),
+            items=plan_items,
         )
         self.session.add(plan)
         await self.session.flush()
-
-        # 3.保存方案项
-        plan_items = [
-            InsurancePlanItem(
-                plan_id=plan.id,
-                product_id=item.product_id,
-                priority=item.priority,
-                recommendation_reason=item.recommendation_reason,
-                annual_premium_budget=item.annual_premium_budget,
-            )
-            for item in data.items
-        ]
-        self.session.add_all(plan_items)
         return plan
 
     async def list_by_user(self, user_id: int) -> list[InsurancePlan]:
@@ -126,6 +155,10 @@ class InsurancePlanRepository:
         """创建或更新当前用户的保险方案及方案项"""
         annual_premium_budget = self._calc_annual_budget(data.items)
         plan = await self.find_current_by_user(user_id)
+        active_product_ids = await self.find_active_policy_product_ids(
+            user_id,
+            [item.product_id for item in data.items],
+        )
 
         new_items = [
             InsurancePlanItem(
@@ -133,9 +166,11 @@ class InsurancePlanRepository:
                 priority=item.priority,
                 recommendation_reason=item.recommendation_reason,
                 annual_premium_budget=item.annual_premium_budget,
+                status="insured" if item.product_id in active_product_ids else "uninsured",
             )
             for item in data.items
         ]
+        next_status = self._calc_plan_status(new_items)
 
         if plan is None:
             plan = InsurancePlan(
@@ -144,6 +179,7 @@ class InsurancePlanRepository:
                 summary=data.summary,
                 insured_profile=data.insured_profile,
                 annual_premium_budget=annual_premium_budget,
+                status=next_status,
                 items=new_items,
             )
             self.session.add(plan)
@@ -152,7 +188,7 @@ class InsurancePlanRepository:
             plan.summary = data.summary
             plan.insured_profile = data.insured_profile
             plan.annual_premium_budget = annual_premium_budget
-            plan.status = "uninsured"
+            plan.status = next_status
             # SQLAlchemy 替换新主键子集合时默认先 INSERT 后 DELETE，会触发 uk_insurance_plan_items_plan_product 唯一约束冲突；
             # 必须先 clear() + flush() 先行落库 DELETE 旧孤儿行，再写入新方案项。
             plan.items.clear()

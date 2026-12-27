@@ -3,6 +3,7 @@ from decimal import Decimal
 import secrets
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.insurance_plan.exceptions import (
@@ -92,16 +93,28 @@ class InsurancePlanService:
             if target_item is None:
                 raise PlanItemNotFoundError
 
-            # 幂等保护：如果该方案项已投保，不再重复生成保单
+            # 幂等保护：如果该方案项已投保，不再重复生成保单；
+            # 若用户通过其他方案已持有该产品的生效中保单，仅同步方案项状态为 insured，避免跨方案重复出单。
             if target_item.status != "insured":
+                active_product_ids = await self.repository.find_active_policy_product_ids(
+                    user_id,
+                    [target_item.product_id],
+                )
                 target_item.status = "insured"
                 plan.status = (
                     "insured"
                     if all(item.status == "insured" for item in plan.items)
                     else "applying"
                 )
-                policy = self._build_demo_policy(user_id, plan, target_item)
-                await self.repository.add_policy(policy)
+                if target_item.product_id not in active_product_ids:
+                    policy = self._build_demo_policy(user_id, plan, target_item)
+                    try:
+                        # 使用 SAVEPOINT 保护插入：若跨方案并发撞上 uk_policies_user_product_active，
+                        # 仅回滚重复插单，保留外层方案项状态同步（实现跨方案并发幂等）。
+                        async with self.session.begin_nested():
+                            await self.repository.add_policy(policy)
+                    except IntegrityError:
+                        pass
 
         refreshed = await self.repository.find_owned(plan_id, user_id)
         if refreshed is None:

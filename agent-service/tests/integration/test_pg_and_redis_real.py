@@ -1,10 +1,12 @@
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from redis.asyncio import Redis
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -14,9 +16,12 @@ from app.modules.auth.models import User
 from app.modules.insurance_plan.models import InsurancePlanItem
 from app.modules.insurance_plan.repository import InsurancePlanRepository
 from app.modules.insurance_plan.schemas import (
+    InsurancePlanCreate,
+    InsurancePlanItemCreate,
     InsurancePlanItemUpsert,
     InsurancePlanUpsert,
 )
+from app.modules.policy.models import Policy
 from app.modules.product.models import Product
 from app.modules.product.repository import ProductRepository
 
@@ -127,6 +132,108 @@ async def test_postgres_upsert_current_plan_deletes_orphan_items(
         select(func.count()).select_from(InsurancePlanItem).where(InsurancePlanItem.plan_id == plan.id)
     )
     assert count_after == 1
+
+
+async def test_postgres_create_plan_syncs_insured_status_from_active_policies(
+    db_session: AsyncSession,
+) -> None:
+    tag = uuid4().hex[:8]
+    user = User(
+        username=f"it_sync_{tag}",
+        email=f"it_sync_{tag}@example.com",
+        password_hash="not-used",
+        display_name="Sync User",
+        status="active",
+    )
+    p_owned = Product(name=f"Owned_{tag}", clause_name="C1", category="medical", insurer="I1", status="active")
+    p_new = Product(name=f"New_{tag}", clause_name="C2", category="critical_illness", insurer="I2", status="active")
+    db_session.add_all([user, p_owned, p_new])
+    await db_session.flush()
+
+    # 用户已持有 p_owned 的生效中保单
+    now = datetime.now(timezone.utc)
+    db_session.add(
+        Policy(
+            user_id=user.id,
+            product_id=p_owned.id,
+            policy_number=f"POL-IT-{tag}",
+            status="active",
+            effective_at=now,
+            expires_at=now + timedelta(days=365),
+        )
+    )
+    await db_session.flush()
+
+    repo = InsurancePlanRepository(db_session)
+    plan = await repo.create(
+        user.id,
+        InsurancePlanCreate(
+            plan_name="补充重疾方案",
+            items=[
+                InsurancePlanItemCreate(product_id=p_owned.id, product_name=p_owned.name, category="medical", priority=1),
+                InsurancePlanItemCreate(product_id=p_new.id, product_name=p_new.name, category="critical_illness", priority=2),
+            ],
+        ),
+    )
+
+    status_by_pid = {item.product_id: item.status for item in plan.items}
+    assert status_by_pid == {p_owned.id: "insured", p_new.id: "uninsured"}
+    assert plan.status == "applying"
+
+
+async def test_postgres_partial_unique_index_blocks_duplicate_active_but_allows_expired(
+    db_session: AsyncSession,
+) -> None:
+    tag = uuid4().hex[:8]
+    user = User(
+        username=f"it_uniq_{tag}",
+        email=f"it_uniq_{tag}@example.com",
+        password_hash="not-used",
+        display_name="Unique Index User",
+        status="active",
+    )
+    prod = Product(name=f"Prod_{tag}", clause_name="C1", category="accident", insurer="I1", status="active")
+    db_session.add_all([user, prod])
+    await db_session.flush()
+
+    now = datetime.now(timezone.utc)
+    # 允许同一用户对同一产品同时存在 1 张 expired 与 1 张 active 保单
+    db_session.add_all(
+        [
+            Policy(
+                user_id=user.id,
+                product_id=prod.id,
+                policy_number=f"POL-EXP-{tag}",
+                status="expired",
+                effective_at=now - timedelta(days=400),
+                expires_at=now - timedelta(days=35),
+            ),
+            Policy(
+                user_id=user.id,
+                product_id=prod.id,
+                policy_number=f"POL-ACT1-{tag}",
+                status="active",
+                effective_at=now,
+                expires_at=now + timedelta(days=365),
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    # 尝试再插第 2 张 active 保单 -> 必须被部分唯一索引 uk_policies_user_product_active 拦截
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            db_session.add(
+                Policy(
+                    user_id=user.id,
+                    product_id=prod.id,
+                    policy_number=f"POL-ACT2-{tag}",
+                    status="active",
+                    effective_at=now,
+                    expires_at=now + timedelta(days=365),
+                )
+            )
+            await db_session.flush()
 
 
 async def test_redis_sliding_window_lua_atomicity_and_blacklist_ttl() -> None:

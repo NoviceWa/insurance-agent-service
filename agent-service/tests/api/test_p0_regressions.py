@@ -263,10 +263,18 @@ async def test_mark_item_insured_row_lock_state_machine_idempotency_and_anti_ido
         created_policies.append(policy)
         return policy
 
-    plan_service = InsurancePlanService(session=SimpleNamespace(begin=_DummyBeginCtx))
+    active_policy_ids: set[int] = set()
+
+    async def _find_active_policy_product_ids(uid, product_ids):
+        return {pid for pid in product_ids if pid in active_policy_ids}
+
+    plan_service = InsurancePlanService(
+        session=SimpleNamespace(begin=_DummyBeginCtx, begin_nested=_DummyBeginCtx)
+    )
     plan_service.repository = SimpleNamespace(
         find_owned=_find_owned,
         add_policy=_add_policy,
+        find_active_policy_product_ids=_find_active_policy_product_ids,
     )
     app.dependency_overrides[get_insurance_plan_service] = lambda: plan_service
 
@@ -300,11 +308,12 @@ async def test_mark_item_insured_row_lock_state_machine_idempotency_and_anti_ido
     assert res_dup.json()["status"] == "applying"
     assert len(created_policies) == 1
 
-    # 4. 投保第 2 项 -> 全部方案项已投保，方案状态推进为 insured，总保单数为 2
+    # 4. 模拟用户已通过其他方案持有产品 2 的生效保单 -> 仅同步状态为 insured，绝不重复出单
+    active_policy_ids.add(2)
     res2 = await api_client.patch(
         f"/api/v1/insurance-plans/{plan_id}/items/{item2_id}/insured",
         headers={"Authorization": f"Bearer {owner_token}"},
     )
     assert res2.status_code == 200
     assert res2.json()["status"] == "insured"
-    assert len(created_policies) == 2
+    assert len(created_policies) == 1

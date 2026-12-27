@@ -5,7 +5,6 @@ interface MarkdownMessageProps {
   content: string;
   sourceRefs?: SourceReference[];
   onSourceClick?: (sourceId: string) => void;
-  shouldHighlightBlock?: (text: string) => boolean;
 }
 
 export interface SourceReference {
@@ -17,14 +16,13 @@ export function MarkdownMessage({
   content,
   sourceRefs = [],
   onSourceClick,
-  shouldHighlightBlock,
 }: MarkdownMessageProps) {
   const sanitized = stripUnmatchedSourceTags(resolveDownloadUrl(content), sourceRefs);
   const blocks = parseBlocks(sanitized);
   return (
     <div className="markdown-message">
       {blocks.map((block, index) =>
-        renderBlock(block, index, sourceRefs, onSourceClick, shouldHighlightBlock),
+        renderBlock(block, index, sourceRefs, onSourceClick),
       )}
     </div>
   );
@@ -138,7 +136,6 @@ function renderBlock(
   index: number,
   sourceRefs: SourceReference[],
   onSourceClick?: (sourceId: string) => void,
-  shouldHighlightBlock?: (text: string) => boolean,
 ) {
   switch (block.type) {
     case 'heading': {
@@ -147,7 +144,7 @@ function renderBlock(
     }
     case 'paragraph':
       return (
-        <p className={highlightClass(block.text, shouldHighlightBlock)} key={index}>
+        <p key={index}>
           {renderInline(block.text, sourceRefs, onSourceClick)}
         </p>
       );
@@ -195,13 +192,6 @@ function renderBlock(
   }
 }
 
-function highlightClass(
-  text: string,
-  shouldHighlightBlock?: (text: string) => boolean,
-): string | undefined {
-  return shouldHighlightBlock?.(text) ? 'is-highlighted' : undefined;
-}
-
 function parseTable(lines: string[], startIndex: number) {
   const header = splitTableRow(lines[startIndex]);
   const separator = splitTableRow(lines[startIndex + 1] ?? '');
@@ -243,7 +233,7 @@ function renderInline(
     ? sourceRefs.map((item) => escapeRegExp(item.sourceId)).join('|')
     : '';
   const pattern = new RegExp(
-    `(\\[[^\\]]+\\]\\([^)]+\\)|\\*\\*[^*]+\\*\\*|\`[^\`]+\`${sourcePattern ? `|\\[?(?:${sourcePattern})\\]?` : ''})`,
+    `(\\[[^\\]]+\\]\\([^)]+\\)|\\*\\*[^*]+\\*\\*|\`[^\`]+\`|<(?:sup|SUP)>[^<]+</(?:sup|SUP)>|<(?:sub|SUB)>[^<]+</(?:sub|SUB)>${sourcePattern ? `|\\[?(?:${sourcePattern})\\]?` : ''})`,
     'g',
   );
   let lastIndex = 0;
@@ -253,12 +243,18 @@ function renderInline(
     }
     const token = match[0];
     const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
+    const sup = /^<sup>([^<]+)<\/sup>$/i.exec(token);
+    const sub = /^<sub>([^<]+)<\/sub>$/i.exec(token);
     if (link) {
       nodes.push(
         <a key={match.index} href={resolveDownloadUrl(link[2])} target="_blank" rel="noreferrer">
           {resolveDownloadUrl(link[1])}
         </a>,
       );
+    } else if (sup) {
+      nodes.push(<sup key={match.index}>{sup[1]}</sup>);
+    } else if (sub) {
+      nodes.push(<sub key={match.index}>{sub[1]}</sub>);
     } else if (token.startsWith('**')) {
       nodes.push(
         <strong key={match.index}>
