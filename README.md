@@ -1,5 +1,7 @@
 # 安心保（Anxinbao）— AI 智能保险顾问与保险商城系统
 
+[![CI](https://github.com/NoviceWa/insurance-agent-service/actions/workflows/ci.yml/badge.svg)](https://github.com/NoviceWa/insurance-agent-service/actions/workflows/ci.yml)
+
 面向个人与家庭保障场景的 **多 Agent 智能保险顾问 + 全链路保险业务后端**（Monorepo），覆盖「注册登录 → 产品浏览与动态试算 → AI 顾问需求梳理与条款问答 → 人工确认保存保险方案 → 模拟投保出单 → 我的保单 → AI 理赔助手与理赔指引/PDF 申请表下载」完整闭环。
 
 ---
@@ -112,6 +114,7 @@ insurance/
 │   │   └── main.py                # FastAPI 启动入口与生命周期管理
 │   ├── data/                      # 原始保险条款/费率表 PDF 与理赔申请表模板
 │   ├── scripts/                   # RAG 知识库入库脚本
+│   ├── tests/                     # 三层自动化测试（unit / api 契约与 P0 回归 / integration 真库回滚）
 │   ├── .env.example               # 环境变量模板
 │   └── pyproject.toml
 ├── deploy/                        # 基础设施一键部署（PostgreSQL / Redis / Milvus / MinIO / etcd / Attu）
@@ -203,3 +206,15 @@ npm install
 npm run dev
 ```
 浏览器打开 `http://localhost:5173`（Vite 已配置 `/api` 代理至 `http://127.0.0.1:8001`）。
+
+### 4. 运行自动化测试（`pytest`）
+```bash
+cd agent-service
+uv sync --dev
+
+# 日常 / CI 模式：零外部依赖运行单元测试 + FastAPI ASGI 契约与回归测试（约 0.3s）
+uv run pytest -v
+
+# 真库集成模式：连接 PostgreSQL 与 Redis 验证窗口函数 SQL、级联孤儿删除与 Lua 原子脚本（事务自动回滚，零脏数据）
+uv run pytest -m integration -v
+```

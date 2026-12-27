@@ -153,8 +153,11 @@ class InsurancePlanRepository:
             plan.insured_profile = data.insured_profile
             plan.annual_premium_budget = annual_premium_budget
             plan.status = "uninsured"
-            # 触发 models.py 中的 cascade="all, delete-orphan"，自动删旧插新
-            plan.items = new_items
+            # SQLAlchemy 替换新主键子集合时默认先 INSERT 后 DELETE，会触发 uk_insurance_plan_items_plan_product 唯一约束冲突；
+            # 必须先 clear() + flush() 先行落库 DELETE 旧孤儿行，再写入新方案项。
+            plan.items.clear()
+            await self.session.flush()
+            plan.items.extend(new_items)
 
         await self.session.flush()
         return plan

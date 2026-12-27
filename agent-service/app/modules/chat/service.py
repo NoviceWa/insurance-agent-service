@@ -17,6 +17,16 @@ class ChatService:
     def __init__(self, session: AsyncSession, agent: CompiledStateGraph):
         self.repository = ChatThreadRepository(session)
         self.agent = agent
+        self._verified_thread: tuple[int, object] | None = None
+
+    async def ensure_thread_owned(self, user_id: int, thread_id) -> None:
+        """校验会话是否归属当前用户（在开启 SSE 流之前调用以保证正常返回 HTTP 404）"""
+        if self._verified_thread == (user_id, thread_id):
+            return
+        thread = await self.repository.find_owned(thread_id, user_id)
+        if thread is None:
+            raise ChatThreadNotFoundError
+        self._verified_thread = (user_id, thread_id)
 
     async def stream_chat(
         self,
@@ -24,12 +34,7 @@ class ChatService:
         request: ChatRequest,
     ) -> AsyncIterator[ServerSentEvent]:
         # 1.校验会话是否属于当前用户
-        thread = await self.repository.find_owned(
-            request.thread_id,
-            user_id,
-        )
-        if thread is None:
-            raise ChatThreadNotFoundError
+        await self.ensure_thread_owned(user_id, request.thread_id)
 
         # 2.校验通过后，调用Agent
 
