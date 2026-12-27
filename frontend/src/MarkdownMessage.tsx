@@ -19,7 +19,8 @@ export function MarkdownMessage({
   onSourceClick,
   shouldHighlightBlock,
 }: MarkdownMessageProps) {
-  const blocks = parseBlocks(resolveDownloadUrl(content));
+  const sanitized = stripUnmatchedSourceTags(resolveDownloadUrl(content), sourceRefs);
+  const blocks = parseBlocks(sanitized);
   return (
     <div className="markdown-message">
       {blocks.map((block, index) =>
@@ -288,6 +289,13 @@ function renderInline(
   }
   if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
   return nodes;
+}
+
+function stripUnmatchedSourceTags(content: string, sourceRefs: SourceReference[]): string {
+  const validIds = new Set(sourceRefs.map((item) => item.sourceId));
+  return content.replace(/\s*\[(SRC_[0-9a-zA-Z_-]+)\]/g, (full, id: string) =>
+    validIds.has(id) ? full : '',
+  );
 }
 
 function resolveDownloadUrl(content: string): string {

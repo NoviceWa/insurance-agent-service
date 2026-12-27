@@ -66,6 +66,17 @@ export function AdvisorPage({ session, onBack, onSessionExpired, onApplyProduct 
     () => collectPlanIds(messages, pendingInterrupt).join('|'),
     [messages, pendingInterrupt],
   );
+  const threadSources = useMemo(() => {
+    const byId = new Map<string, ClauseSource>();
+    for (const msg of messages) {
+      for (const src of extractClauseSources(msg.additionalInfo)) {
+        if (src.source_id && !byId.has(src.source_id)) {
+          byId.set(src.source_id, src);
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }, [messages]);
 
   const loadMessages = useCallback(async (threadId: string) => {
     setLoadingMessages(true);
@@ -403,6 +414,7 @@ export function AdvisorPage({ session, onBack, onSessionExpired, onApplyProduct 
                     {message.content ? (
                       <MessageContent
                         message={message}
+                        fallbackSources={threadSources}
                         onApplyProduct={onApplyProduct}
                         planItemStatuses={planItemStatuses}
                         onSourceClick={(source, answerContent) =>
@@ -517,18 +529,26 @@ interface PlanInterruptCardProps {
 
 function MessageContent({
   message,
+  fallbackSources = [],
   onApplyProduct,
   planItemStatuses,
   onSourceClick,
 }: {
   message: ChatMessage;
+  fallbackSources?: ClauseSource[];
   onApplyProduct: (target: ApplyProductTarget) => void;
   planItemStatuses: Record<string, ProductPlanStatus>;
   onSourceClick: (source: ClauseSource, answerContent: string) => void;
 }) {
-  const sources = extractClauseSources(message.additionalInfo);
+  const ownSources = extractClauseSources(message.additionalInfo);
+  const sourceById = new Map<string, ClauseSource>();
+  for (const source of [...ownSources, ...fallbackSources]) {
+    if (source.source_id && !sourceById.has(source.source_id)) {
+      sourceById.set(source.source_id, source);
+    }
+  }
+  const sources = Array.from(sourceById.values());
   const sourceRefs = buildSourceRefs(message.content, sources);
-  const sourceById = new Map(sources.map((source) => [source.source_id, source]));
   return (
     <>
       <MarkdownMessage
